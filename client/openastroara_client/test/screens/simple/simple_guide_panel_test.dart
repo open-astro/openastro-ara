@@ -37,6 +37,7 @@ import '../../support/phd2_section.dart';
 import '../../support/real_fonts.dart';
 import 'package:openastroara/state/guider/guider_equipment_state.dart' show guiderEquipmentApiProvider;
 import 'package:openastroara/state/profile_management_state.dart' show profileApiProvider;
+import 'package:openastroara/screens/simple/phone_sheet.dart' show PhoneLook;
 import 'package:openastroara/screens/simple/simple_device_windows.dart' show SimpleGuideGainSlider;
 import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/simple_mode_state.dart' show simpleModeActiveProvider;
@@ -555,6 +556,24 @@ void main() {
       await tester.pump();
       expect(sequences.calls, ['resume s recenter=false refocus=false']);
     });
+
+    for (final held in ['upright', 'sideways']) {
+      testWidgets('$held, Resume works while a target is on its way out of the queue', (tester) async {
+        final sequences = _Sequences();
+        final c = await _pump(tester, _wire(runtime: 'stopped'), rig: [
+          ...rig(_GuiderEquipment(), run: SequenceRunState.paused),
+          sequenceApiProvider.overrideWithValue(sequences),
+        ], child: PhoneLook(sideways: held == 'sideways', child: const SimpleGuidePanel()));
+        final queue = c.read(simpleRunProvider.notifier);
+        queue.state = queue.state.copyWith(removing: true);
+        await tester.pump();
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('paused-run-resume')));
+        await tester.pump();
+        await tester.pump();
+        expect(sequences.calls, ['resume s recenter=true refocus=false']);
+      });
+    }
 
     testWidgets('a paused run whose flip is still coming keeps the guider tools off', (tester) async {
       await _pump(tester, _wire(runtime: 'stopped'), rig: [

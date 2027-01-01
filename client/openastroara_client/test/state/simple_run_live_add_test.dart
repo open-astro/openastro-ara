@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,8 +10,10 @@ import 'package:openastroara/models/sequence/nina_dom.dart'
 import 'package:openastroara/models/sequence/sequence_summary.dart';
 import 'package:openastroara/services/draft_sequence_service.dart';
 import 'package:openastroara/services/sequence_api.dart';
+import 'package:openastroara/state/alarm/local_emergency_stop_state.dart';
 import 'package:openastroara/state/sequencer/create_imaging_run.dart';
 import 'package:openastroara/state/sequencer/draft_sequences_state.dart';
+import 'package:openastroara/state/sequencer/sequence_editor_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/simple_messages_state.dart';
 import 'package:openastroara/state/simple_run_state.dart';
@@ -64,6 +68,9 @@ const _mosaic = SimpleMosaic(
 
 /// A queue that runs and holds only its Calibration block.
 class _Queue extends SimpleRunNotifier {
+  /// Another list shows now, as after a read of the rig.
+  void show(SimpleRun other) => state = other;
+
   @override
   SimpleRun build() => const SimpleRun(
     sequenceId: 'queue',
@@ -109,6 +116,16 @@ class _Seq implements SequenceClient {
 
   /// Nothing runs.
   bool over = false;
+
+  /// Holds every removal until completed (a slow link).
+  Completer<void>? removeGate;
+
+  /// Holds the answer to every Pause until completed.
+  Completer<void>? pauseGate;
+
+  /// How many of the next writes of the stored plan land, and their answer gets
+  /// lost.
+  int lostWrites = 0;
   final calls = <String>[];
   final bodies = <String, Map<String, dynamic>>{
     'queue': calibrationQueueBody(calibrationBlockFrom(const {})),
@@ -198,6 +215,8 @@ class _Seq implements SequenceClient {
   @override
   Future<SequenceDetail> removeRunItem(String id, List<int> path) async {
     calls.add('remove');
+    await removeGate?.future;
+    _refuseLocked(path.single);
     final body = bodies[id]!;
     bodies[id] = withChildren(body, childrenOf(body)..removeAt(path.single));
     if (overtakes) started = path.single + 1;
@@ -212,7 +231,12 @@ class _Seq implements SequenceClient {
     Map<String, dynamic>? body,
   }) async {
     calls.add('update');
-    return SequenceDetail(id: id, body: bodies[id] = body!);
+    bodies[id] = body!;
+    if (lostWrites > 0) {
+      lostWrites--;
+      _noAnswer();
+    }
+    return SequenceDetail(id: id, body: body);
   }
 
   @override
@@ -225,6 +249,39 @@ class _Seq implements SequenceClient {
     await getRunState(name); // the link, as every call
     bodies['second'] = body;
     return 'second';
+  }
+
+  @override
+  Future<String> pause(String id) async {
+    calls.add('pause');
+    await pauseGate?.future;
+    return 'op';
+  }
+
+  @override
+  Future<String> pauseAfterFrame(String id) async {
+    calls.add('pause after frame');
+    return 'op';
+  }
+
+  @override
+  Future<String> start(String id) async {
+    calls.add('start');
+    return 'op';
+  }
+
+  @override
+  Future<String> stop(String id) async {
+    calls.add('stop');
+    return 'op';
+  }
+
+  /// The target in hand ends and the next block starts: none changes place.
+  @override
+  Future<String> skipTarget(String id) async {
+    calls.add('skip');
+    started++;
+    return 'op';
   }
 
   @override
@@ -407,7 +464,7 @@ void main() {
     final run = c.read(simpleRunProvider.notifier);
     expect(await run.create(), isTrue);
     final gone = c.read(simpleRunProvider).targets.last;
-    await run.remove(1);
+    await run.remove(kCalibrationBlockName);
     seq.calls.clear();
     expect(await run.restore(gone, 1), isFalse);
     expect(seq.calls, isEmpty);
@@ -426,7 +483,7 @@ void main() {
     expect(await run.create(), isTrue);
     final before = seq.blocks;
     final gone = c.read(simpleRunProvider).targets.first;
-    await run.remove(0);
+    await run.remove('M31');
     expect(seq.blocks, [kCalibrationBlockName], reason: 'precondition');
     expect(await run.restore(gone, 0), isTrue);
     expect(seq.blocks, ['M31', kEndFlatsBlockName, kCalibrationBlockName]);
@@ -444,7 +501,7 @@ void main() {
     final run = c.read(simpleRunProvider.notifier);
     expect(await run.create(), isTrue);
     final gone = c.read(simpleRunProvider).targets.first;
-    await run.remove(0);
+    await run.remove('M31');
     seq.losesFlats = true;
     expect(await run.restore(gone, 0), isTrue);
     expect(seq.blocks, ['M31', kCalibrationBlockName]);
@@ -464,7 +521,7 @@ void main() {
     expect(await run.create(), isTrue);
     expect(seq.blocks, ['M31 1/2', 'M31 2/2', 'M31', kCalibrationBlockName]);
     final gone = c.read(simpleRunProvider).targets[1];
-    await run.remove(1);
+    await run.remove('M31 2/2');
     seq.started = 2; // M31 images now
     expect(await run.restore(gone, 1), isTrue);
     expect(seq.blocks, ['M31 1/2', 'M31', 'M31 2/2', kCalibrationBlockName]);
@@ -482,7 +539,7 @@ void main() {
     final run = c.read(simpleRunProvider.notifier);
     expect(await run.create(), isTrue);
     final gone = c.read(simpleRunProvider).targets.first;
-    await run.remove(0);
+    await run.remove('M31');
     expect(await run.create(), isTrue);
     expect(await run.restore(gone, 0), isFalse);
     expect(seq.blocks, ['M31', kCalibrationBlockName]);
@@ -490,6 +547,301 @@ void main() {
     expect(c.read(simpleMessagesProvider).map((m) => m.title), [
       'M31 is already in the queue.',
     ]);
+  });
+
+  group('with three targets in the queue', () {
+    late _Seq seq;
+    late ProviderContainer c;
+    late SimpleRunNotifier run;
+    setUp(() async {
+      seq = _Seq(started: 0)..overtakes = false;
+      c = await _rig(seq);
+      run = c.read(simpleRunProvider.notifier);
+      expect(await run.addMosaic(_mosaic), isTrue);
+      expect(await run.create(), isTrue);
+      expect(seq.blocks, ['M31 1/2', 'M31 2/2', 'M31', kCalibrationBlockName]);
+    });
+
+    void expectBoth(List<String> names) {
+      expect(seq.blocks, names);
+      expect(c.read(simpleRunProvider).targets.map((t) => t.name), names);
+      expect(c.read(simpleRunProvider).busy, isFalse);
+    }
+
+    test('two fast removals while the queue runs take out those two targets, not the third', () async {
+      seq.removeGate = Completer<void>();
+      final both = [run.remove('M31 1/2'), run.remove('M31 2/2')];
+      await pumpEventQueue();
+      seq.removeGate!.complete();
+      expect(await Future.wait(both), [0, 0]);
+      expectBoth(['M31', kCalibrationBlockName]);
+    });
+
+    test('Undo while the next removal is on its way waits for it, and the target is back in its place', () async {
+      final gone = c.read(simpleRunProvider).targets.first;
+      final at = await run.remove(gone.name);
+      seq.removeGate = Completer<void>();
+      final second = run.remove('M31 2/2');
+      await pumpEventQueue();
+      final undo = run.restore(gone, at!);
+      await pumpEventQueue();
+      seq.removeGate!.complete();
+      expect(await second, 0);
+      expect(await undo, isTrue);
+      expectBoth(['M31 1/2', 'M31', kCalibrationBlockName]);
+    });
+
+    test('a removal right after an Undo waits for it', () async {
+      final gone = c.read(simpleRunProvider).targets.first;
+      final at = await run.remove(gone.name);
+      final undo = run.restore(gone, at!);
+      final removal = run.remove('M31');
+      expect(await undo, isTrue);
+      expect(await removal, 2);
+      expectBoth(['M31 1/2', 'M31 2/2', kCalibrationBlockName]);
+    });
+
+    test('a removal the rig took, with the answer lost, takes the target out of the list', () async {
+      // Standard's Sequence tab holds the queue too.
+      c.read(sequenceEditorProvider.notifier).load(await seq.getSequenceDetail('queue'));
+      seq
+        ..over = true
+        ..lostWrites = 1;
+      expect(await run.remove('M31 1/2'), 0);
+      expect(seq.lostWrites, 0, reason: 'precondition: an answer was lost');
+      expectBoth(['M31 2/2', 'M31', kCalibrationBlockName]);
+      expect(c.read(sequenceEditorProvider)!.body, seq.bodies['queue'], reason: 'the next target is added to this');
+      expect(
+        c.read(simpleMessagesProvider).where((m) => m.kind == SimpleMessageKind.error),
+        isEmpty,
+      );
+    });
+
+    test('a removal the rig refuses leaves the target in the list, and the next one still goes', () async {
+      seq.started = 1; // M31 1/2 images now
+      expect(await Future.wait([run.remove('M31 1/2'), run.remove('M31')]), [null, 2]);
+      expectBoth(['M31 1/2', 'M31 2/2', kCalibrationBlockName]);
+    });
+
+    final controls = <String, Future<void> Function()>{
+      'pause': () => run.pause(),
+      'pause after frame': () => run.pauseAfterFrame(),
+      'skip': () => run.skipTarget(),
+    };
+    for (final MapEntry(key: call, value: press) in controls.entries) {
+      test('$call while a removal is on its way reaches the rig at once, and only the chosen target goes', () async {
+        seq
+          ..started = 1 // M31 1/2 images now
+          ..removeGate = Completer<void>();
+        final removal = run.remove('M31');
+        await pumpEventQueue();
+        await press();
+        expect(seq.calls.last, call, reason: 'before the rig took the removal');
+        expect(c.read(simpleRunProvider).busy, isTrue, reason: 'an edit still waits');
+        seq.removeGate!.complete();
+        expect(await removal, 2);
+        expectBoth(['M31 1/2', 'M31 2/2', kCalibrationBlockName]);
+      });
+    }
+
+    test('a start while a removal is on its way is refused in words, and the chosen target goes', () async {
+      seq.removeGate = Completer<void>();
+      final removal = run.remove('M31 1/2');
+      await pumpEventQueue();
+      expect(await run.startQueue(), isFalse);
+      expect(
+        c.read(simpleMessagesProvider).map((m) => m.title),
+        contains('The queue is still updating on the rig. Try again in a moment.'),
+      );
+      seq.removeGate!.complete();
+      expect(await removal, 0);
+      expect(seq.calls, isNot(contains('start')));
+      expectBoth(['M31 2/2', 'M31', kCalibrationBlockName]);
+    });
+
+    const busy = 'The queue is still updating on the rig. Try again in a moment.';
+    List<String> said() => [
+      for (final m in c.read(simpleMessagesProvider))
+        if (m.kind == SimpleMessageKind.error) m.title,
+    ];
+    final changes = <String, Future<Object?> Function()>{
+      'Add to queue': () => run.create(),
+      'Plan my night': () => run.create(startsAt: DateTime(2026, 12, 16, 22)),
+      'a mosaic': () => run.addMosaic(_mosaic),
+      'a reorder': () => run.reorder(1, 0),
+      'an edit': () => run.edit(1, _steps),
+      'calibration frames': () => run.addCalibration(const {}),
+      'a calibration run': () => run.runCalibration(const {}),
+    };
+    for (final MapEntry(key: change, value: press) in changes.entries) {
+      test('$change while a removal is on its way is refused in words', () async {
+        seq.removeGate = Completer<void>();
+        final removal = run.remove('M31 1/2');
+        await pumpEventQueue();
+        final before = [...seq.calls];
+        expect(await press(), anyOf(isFalse, isNull));
+        expect(await press(), anyOf(isFalse, isNull));
+        expect(said(), [busy], reason: 'one message, not one for each tap');
+        expect(seq.calls, before);
+        seq.removeGate!.complete();
+        expect(await removal, 0);
+        expectBoth(['M31 2/2', 'M31', kCalibrationBlockName]);
+      });
+    }
+
+    final failing = <String, Future<Object?> Function()>{
+      'Add to queue': () => run.create(),
+      'a calibration run': () => run.runCalibration(const {}),
+      'calibration frames': () => run.addCalibration(const {}),
+    };
+    for (final MapEntry(key: change, value: press) in failing.entries) {
+      test('$change that fails leaves a Pause on its way alone', () async {
+        seq
+          ..down = true
+          ..pauseGate = Completer<void>();
+        final first = change == 'calibration frames' ? null : press();
+        final pause = run.pause();
+        expect(await (first ?? press()), anyOf(isFalse, isNull));
+        expect(said(), hasLength(1));
+        expect(c.read(simpleRunProvider).controlsBusy, isTrue);
+        seq
+          ..down = false
+          ..pauseGate!.complete();
+        await pause;
+        expect(c.read(simpleRunProvider).busy, isFalse);
+      });
+    }
+
+    test('Undo while a Pause is on its way waits for it, and the target is back in its place', () async {
+      final gone = c.read(simpleRunProvider).targets.first;
+      final at = await run.remove(gone.name);
+      seq.pauseGate = Completer<void>();
+      final pause = run.pause();
+      final undo = run.restore(gone, at!);
+      await pumpEventQueue();
+      expect(seq.blocks, ['M31 2/2', 'M31', kCalibrationBlockName]);
+      seq.pauseGate!.complete();
+      await pause;
+      expect(await undo, isTrue);
+      expectBoth(['M31 1/2', 'M31 2/2', 'M31', kCalibrationBlockName]);
+    });
+
+    test('an Undo that waited puts nothing in another queue that shows by then', () async {
+      final gone = c.read(simpleRunProvider).targets.first;
+      final at = await run.remove(gone.name);
+      seq.pauseGate = Completer<void>();
+      final pause = run.pause();
+      final undo = run.restore(gone, at!);
+      await pumpEventQueue();
+      seq.bodies['second'] = seq.bodies['queue']!;
+      final other = SimpleRun(
+        sequenceId: 'second',
+        targets: c.read(simpleRunProvider).targets,
+      );
+      (run as _Queue).show(other);
+      seq.pauseGate!.complete();
+      await pause;
+      expect(await undo, isFalse);
+      expect(childrenOf(seq.bodies['second']!), hasLength(3));
+      expect(c.read(simpleRunProvider).targets, hasLength(3));
+    });
+
+    test('a Pause that fails says so, and leaves another queue that shows by then as it is', () async {
+      seq.pauseGate = Completer<void>();
+      final pause = run.pause();
+      await pumpEventQueue();
+      (run as _Queue).show(
+        SimpleRun(sequenceId: 'second', targets: c.read(simpleRunProvider).targets),
+      );
+      seq.pauseGate!.completeError(StateError('refused'));
+      await pause;
+      expect(said(), hasLength(1));
+      expect(c.read(simpleRunProvider).started, isFalse);
+    });
+
+    test('Stop plan reaches the rig while a removal is on its way', () async {
+      seq.removeGate = Completer<void>();
+      final removal = run.remove('M31');
+      await pumpEventQueue();
+      await run.stop();
+      expect(seq.calls.last, 'stop');
+      seq.removeGate!.complete();
+      expect(await removal, 2);
+      expectBoth(['M31 1/2', 'M31 2/2', kCalibrationBlockName]);
+    });
+
+    test('an Emergency Stop does not end the removals on their way', () async {
+      seq.removeGate = Completer<void>();
+      final both = [run.remove('M31 1/2'), run.remove('M31')];
+      await pumpEventQueue();
+      c.read(localEmergencyStopProvider.notifier).pressed();
+      seq.removeGate!.complete();
+      expect(await Future.wait(both), [0, 1]);
+      expectBoth(['M31 2/2', kCalibrationBlockName]);
+    });
+
+    test('a skip that starts the target on its way out: the rig keeps it, and so does the list', () async {
+      seq
+        ..started = 1
+        ..removeGate = Completer<void>();
+      final removal = run.remove('M31 2/2');
+      await pumpEventQueue();
+      await run.skipTarget();
+      seq.removeGate!.complete();
+      expect(await removal, isNull);
+      expectBoth(['M31 1/2', 'M31 2/2', 'M31', kCalibrationBlockName]);
+    });
+
+    test('a Pause that fails after the removal is done does not bring the target back', () async {
+      seq
+        ..started = 1
+        ..removeGate = Completer<void>()
+        ..pauseGate = Completer<void>();
+      final removal = run.remove('M31');
+      await pumpEventQueue();
+      final pause = run.pause();
+      seq.removeGate!.complete();
+      expect(await removal, 2);
+      expect(c.read(simpleRunProvider).busy, isTrue, reason: 'the Pause is still on its way');
+      seq.pauseGate!.completeError(StateError('refused'));
+      await pause;
+      expect(c.read(simpleRunProvider).pausing, isFalse);
+      expectBoth(['M31 1/2', 'M31 2/2', kCalibrationBlockName]);
+    });
+
+    test('a Pause on its way stays so when the removal fails', () async {
+      seq
+        ..started = 1
+        ..removeGate = Completer<void>()
+        ..pauseGate = Completer<void>();
+      final removal = run.remove('M31 1/2');
+      await pumpEventQueue();
+      final pause = run.pause();
+      seq.removeGate!.complete();
+      expect(await removal, isNull);
+      expect(c.read(simpleRunProvider).busy, isTrue);
+      expect(c.read(simpleRunProvider).pausing, isTrue);
+      seq.pauseGate!.complete();
+      await pause;
+      expectBoth(['M31 1/2', 'M31 2/2', 'M31', kCalibrationBlockName]);
+    });
+
+    test('a removal that waited takes nothing out of another queue that shows by then', () async {
+      seq.removeGate = Completer<void>();
+      final both = [run.remove('M31 1/2'), run.remove('M31')];
+      await pumpEventQueue();
+      seq.bodies['second'] = seq.bodies['queue']!;
+      final other = SimpleRun(
+        sequenceId: 'second',
+        targets: c.read(simpleRunProvider).targets,
+      );
+      (run as _Queue).show(other);
+      seq.removeGate!.complete();
+      expect(await Future.wait(both), [null, null]);
+      expect(c.read(simpleRunProvider), same(other));
+      expect(childrenOf(seq.bodies['second']!), hasLength(4));
+      expect(seq.blocks, ['M31 2/2', 'M31', kCalibrationBlockName]);
+    });
   });
 
   test('Undo after the target before it was removed too: the list has it before the Calibration block, as the rig', () async {

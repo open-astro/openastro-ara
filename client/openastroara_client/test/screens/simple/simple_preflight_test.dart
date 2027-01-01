@@ -269,7 +269,7 @@ void main() {
     c.read(simplePreflightProvider.notifier).start();
     final step = c.read(simplePreflightProvider);
     expect(step, isNotNull, reason: 'precondition: running');
-    plan.state = const SimpleRun(sequenceId: 'seq-1', started: true, busy: true); // an update
+    plan.state = const SimpleRun(sequenceId: 'seq-1', started: true, controlsBusy: true); // an update
     await Future<void>.value();
     expect(c.read(simplePreflightProvider), step);
     // Its last Done ends it without starting the running queue again.

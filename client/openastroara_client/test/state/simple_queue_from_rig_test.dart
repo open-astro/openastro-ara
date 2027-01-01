@@ -176,6 +176,9 @@ class _Rig implements SequenceClient {
   /// when it was asked.
   Completer<void>? holdList;
 
+  /// How often the rig was asked for its sequences.
+  int lists = 0;
+
   @override
   Future<SequencePage> list({int limit = 50, String? cursor}) async {
     final page = SequencePage(
@@ -189,6 +192,7 @@ class _Rig implements SequenceClient {
           ),
       ],
     );
+    lists++;
     final hold = holdList;
     holdList = null;
     await hold?.future;
@@ -639,7 +643,7 @@ void main() {
     editor.setNodeField(exposure(childrenOf(body())[m42], [m42])!, 'ExposureTime', 77.0);
     expect(exposures(body()), contains(77.0), reason: 'precondition');
 
-    await phone.read(simpleRunProvider.notifier).remove(0);
+    await phone.read(simpleRunProvider.notifier).remove('Andromeda Galaxy');
 
     expect(indexOfTargetBlock(body(), 'Andromeda Galaxy'), -1);
     expect(exposures(body()), contains(77.0));
@@ -650,7 +654,7 @@ void main() {
     editor.load(await rig.getSequenceDetail(id));
     editor.removeNode([indexOfTargetBlock(body(), 'M42')]);
     expect(phone.read(sequenceEditorProvider)!.isDirty, isTrue, reason: 'precondition');
-    await phone.read(simpleRunProvider.notifier).remove(1);
+    await phone.read(simpleRunProvider.notifier).remove('M42');
     expect(body(), rig.bodies[id]);
   });
 
@@ -1371,6 +1375,27 @@ void main() {
         expect((now.sequenceId, now.busy), (null, false));
       });
 
+      test('Undo after a change to another rig puts nothing in the queue there', () async {
+        final other = _Rig()..now = rig.now;
+        await _queue(_device(other, site: site), _m45, _oiii);
+        await _queue(phone, _m31, _oiii);
+        await _queue(phone, _m42, _oiii);
+        final server = NotifierProvider<_Server, AraServer?>(_Server.new);
+        final c = _device(rig, site: site, server: server, otherRig: other);
+        await _open(c);
+        final gone = c.read(simpleRunProvider).targets.last;
+        final from = list(c).shown;
+        expect(await list(c).remove('M42'), 1);
+        c.read(server.notifier).go(const AraServer(hostname: 'b.invalid', port: 5555));
+        await _open(c);
+        expect(c.read(simpleRunProvider).sequenceId, from.list, reason: 'the two lists have the same id');
+        final undo = list(c).restore(gone, 1, from: from);
+        await pumpEventQueue();
+        expect(c.read(simpleRunProvider).busy, isFalse);
+        expect(await undo, isFalse);
+        expect(other.blocks('seq-1'), hasLength(1));
+      });
+
       test('an app that closes while Start reads the clock: nothing starts', () async {
         final held = Completer<TimeSyncClockError?>();
         final c = _device(rig, site: site, clock: () => held.future);
@@ -1493,6 +1518,37 @@ void main() {
         expect(phone.read(simpleRunProvider).busy, isFalse);
       });
 
+      test('a removal before the run that began is read is refused in words, and the next one goes', () async {
+        await _queue(phone, _m31, _oiii);
+        await _queue(phone, _m42, _oiii);
+        rig.holdRun = Completer();
+        final first = list(phone).start();
+        await pumpEventQueue();
+        expect(rig.starts, hasLength(1));
+        final removal = list(phone).remove('M42');
+        await pumpEventQueue();
+        expect(
+          phone.read(simpleMessagesProvider).map((m) => m.title),
+          contains('The queue is still updating on the rig. Try again in a moment.'),
+        );
+        rig.holdRun!.complete();
+        expect((await first, await removal), (true, null));
+        expect(rig.blocks('seq-1'), ['Andromeda Galaxy', 'M42']);
+        expect(await list(phone).remove('M42'), 1);
+        expect(rig.blocks('seq-1'), ['Andromeda Galaxy']);
+      });
+
+      test('Undo after an Emergency Stop still puts the target back', () async {
+        await _queue(phone, _m31, _oiii);
+        await _queue(phone, _m42, _oiii);
+        final gone = phone.read(simpleRunProvider).targets.last;
+        final from = list(phone).shown;
+        expect(await list(phone).remove('M42'), 1);
+        phone.read(localEmergencyStopProvider.notifier).pressed();
+        expect(await list(phone).restore(gone, 1, from: from), isTrue);
+        expect(rig.blocks('seq-1'), ['Andromeda Galaxy', 'M42']);
+      });
+
       test('a start whose run is not read yet holds no start on another rig', () async {
         final other = _Rig()..now = rig.now;
         await _queue(phone, _m31, _oiii);
@@ -1566,7 +1622,7 @@ void main() {
         await _queue(phone, _m31, _oiii);
         await list(phone).addCalibration(calibrationBlock());
         expect(waits(), contains(hm(darkOf(16))), reason: 'put there for the target');
-        expect(await list(phone).remove(0), isTrue);
+        expect(await list(phone).remove('Andromeda Galaxy'), 0);
         expect(shown(phone), isNull);
         list(phone).pickStart(nine);
         expect(shown(phone), nine);
@@ -1646,7 +1702,7 @@ void main() {
     await _queue(phone, _m42, _colour);
     final tablet = _device(rig);
     await _open(tablet);
-    await phone.read(simpleRunProvider.notifier).remove(0);
+    await phone.read(simpleRunProvider.notifier).remove('Andromeda Galaxy');
     expect([for (final t in (await _open(tablet)).targets) t.name], ['M42']);
   });
 
@@ -1658,7 +1714,7 @@ void main() {
     await _open(tablet);
     tablet.read(simpleQueueSheetProvider.notifier).open(edit: 1);
     expect(tablet.read(simpleQueueSheetProvider).editing, 'M42');
-    await phone.read(simpleRunProvider.notifier).remove(0);
+    await phone.read(simpleRunProvider.notifier).remove('Andromeda Galaxy');
     await _open(tablet);
     expect(tablet.read(simpleQueueSheetProvider).editing, 'M42');
     expect(tablet.read(simpleMessagesProvider), isEmpty);
@@ -1670,7 +1726,7 @@ void main() {
     final tablet = _device(rig);
     await _open(tablet);
     tablet.read(simpleQueueSheetProvider.notifier).open(edit: 1);
-    await phone.read(simpleRunProvider.notifier).remove(1);
+    await phone.read(simpleRunProvider.notifier).remove('M42');
     await _open(tablet);
     expect(tablet.read(simpleQueueSheetProvider), (
       adding: false,
@@ -1938,7 +1994,7 @@ void main() {
 
       test('lets a target go', () async {
         final list = await refused();
-        expect(await list.remove(0), isTrue);
+        expect(await list.remove('Andromeda Galaxy'), 0);
         onRigToo(['M42']);
       });
 
@@ -1958,7 +2014,7 @@ void main() {
       test('takes a target back with Undo', () async {
         final list = await refused();
         final gone = phone.read(simpleRunProvider).targets.first;
-        await list.remove(0);
+        await list.remove('Andromeda Galaxy');
         expect(await list.restore(gone, 0), isTrue);
         onRigToo(['Andromeda Galaxy', 'M42']);
       });
@@ -1996,7 +2052,7 @@ void main() {
       test('keeps its end-of-night flats in step with its targets', () async {
         final list = await refused(flats: SimpleTargetFlats.endOfNight);
         expect(shown(), ['Andromeda Galaxy', 'M42', kEndFlatsBlockName], reason: 'precondition');
-        expect(await list.remove(0), isTrue);
+        expect(await list.remove('Andromeda Galaxy'), 0);
         onRigToo(['M42', kEndFlatsBlockName]);
         expect(
           [for (final s in phone.read(simpleRunProvider).targets.last.steps) s.filterName],
@@ -2170,7 +2226,7 @@ void main() {
     await pumpEventQueue();
 
     rig.writes = 0;
-    expect(await phone.read(simpleRunProvider.notifier).remove(1), isTrue);
+    expect(await phone.read(simpleRunProvider.notifier).remove('M42'), 1);
     expect(rig.live, ['remove seq-1']);
     expect(rig.writes, 0, reason: 'the stored plan is not what runs');
     expect(rig.blocks('seq-1'), ['Andromeda Galaxy']);
@@ -2285,5 +2341,79 @@ void main() {
       at,
     );
     expect(scheduledStartOf(made, now: at), isNull);
+  });
+
+  test('a target another device removes during a removal here leaves this list too', () async {
+    await _queue(phone, _m31, _oiii);
+    await _queue(phone, _m42, _oiii);
+    await _queue(phone, _m45, _oiii);
+    rig.runs['seq-1'] = SequenceRunState.running;
+    Future<void>? read;
+    rig.whileReading = () {
+      rig.whileReading = null;
+      // The tablet takes M45 out, and the rig tells every device.
+      rig.bodies['seq-1'] = removeTargetFromRunBody(rig.bodies['seq-1']!, 'M45')!;
+      read = phone.read(simpleRunProvider.notifier).readFromRig();
+    };
+    expect(await phone.read(simpleRunProvider.notifier).remove('M42'), 1);
+    await read;
+    expect(rig.blocks('seq-1'), ['Andromeda Galaxy'], reason: 'precondition');
+    expect(
+      phone.read(simpleRunProvider).targets.map((t) => t.name),
+      ['Andromeda Galaxy'],
+    );
+  });
+
+  test('the reads asked for during a removal become one read after it', () async {
+    await _queue(phone, _m31, _oiii);
+    await _queue(phone, _m42, _oiii);
+    rig.runs['seq-1'] = SequenceRunState.running;
+    final reads = <Future<void>>[];
+    rig.whileReading = () {
+      rig.whileReading = null;
+      rig.lists = 0;
+      for (var n = 0; n < 3; n++) {
+        reads.add(phone.read(simpleRunProvider.notifier).readFromRig());
+      }
+    };
+    expect(await phone.read(simpleRunProvider.notifier).remove('M42'), 1);
+    await Future.wait(reads);
+    expect(reads, hasLength(3));
+    expect(rig.lists, 1);
+  });
+
+  for (final first in ['the site', 'the removal']) {
+    test('reads asked for during a removal with the site not known: $first comes first, and one read follows', () async {
+      final site = Completer<void>();
+      final c = _device(rig, slowSite: _SlowSite(const TestSiteSettings(), site.future));
+      await _queue(phone, _m31, _oiii);
+      final list = c.read(simpleRunProvider.notifier);
+      list.state = phone.read(simpleRunProvider).copyWith(removing: true);
+      rig.lists = 0;
+      final reads = [for (var n = 0; n < 3; n++) list.readFromRig()];
+      void free() => list.state = list.state.copyWith(removing: false);
+      first == 'the site' ? site.complete() : free();
+      await pumpEventQueue();
+      expect(rig.lists, 0);
+      first == 'the site' ? free() : site.complete();
+      await Future.wait(reads);
+      expect(rig.lists, 1);
+    });
+  }
+
+  test('a removal that begins while a read waits for the site: the read comes after it', () async {
+    final site = Completer<void>();
+    final c = _device(rig, slowSite: _SlowSite(const TestSiteSettings(), site.future));
+    await _queue(phone, _m31, _oiii);
+    final list = c.read(simpleRunProvider.notifier);
+    rig.lists = 0;
+    final read = list.readFromRig();
+    list.state = list.state.copyWith(removing: true);
+    site.complete();
+    await pumpEventQueue();
+    expect(rig.lists, 0);
+    list.state = list.state.copyWith(removing: false);
+    await read;
+    expect(rig.lists, 1);
   });
 }

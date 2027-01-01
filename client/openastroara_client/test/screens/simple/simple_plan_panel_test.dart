@@ -186,6 +186,7 @@ class _Seq implements SequenceClient {
   @override
   Future<SequenceDetail> removeRunItem(String id, List<int> path) async {
     calls.add('remove-live $id $path');
+    await updateGate?.future;
     return SequenceDetail(id: id, body: bodies[id] ?? const {});
   }
 
@@ -1138,7 +1139,7 @@ void main() {
       // With no other target, the removal would delete the queue.
       c.read(planetariumSelectionProvider.notifier).set(_m42);
       expect(await n.create(), isTrue);
-      await n.remove(0);
+      await n.remove('M31');
       expectBlocks(1, 'remove');
       expect(await n.restore(t, 0), isTrue);
       expectBlocks(2, 'restore');
@@ -1182,7 +1183,7 @@ void main() {
       final n = c.read(simpleRunProvider.notifier);
       expect(await n.create(), isTrue);
       expect(c.read(simpleRunProvider).targets.map((t) => t.name), ['M31', kEndFlatsBlockName]);
-      await n.remove(0);
+      await n.remove('M31');
       expect(c.read(simpleRunProvider).sequenceId, isNull, reason: 'no empty sequence left selected');
       expect(c.read(simpleRunProvider).targets, isEmpty);
       expect(seq.calls, contains('delete seq-1'));
@@ -3101,7 +3102,7 @@ void main() {
       await create(tester);
       final queue = c.read(simpleRunProvider.notifier);
       expect(await queue.addCalibration(endFlatsBlock(['L'], RigCapabilities.everything)), isTrue);
-      expect(await queue.remove(0), isTrue);
+      expect(await queue.remove('M31'), 0);
       c.read(safetyPoliciesProvider.notifier).setParkIfNoMoreTargets(on);
       await tester.pumpAndSettle();
       expect(c.read(simpleRunProvider).targets.map((t) => t.calibration), [true]);
@@ -3242,6 +3243,95 @@ void main() {
       return (c, seq);
     }
 
+    testWidgets('two fast taps on × on a slow link remove those two targets, in the list and on the rig', (tester) async {
+      final (c, seq) = await queueOfThree(tester);
+      seq.updateGate = Completer<void>();
+      for (final i in [0, 1]) {
+        await tester.ensureVisible(find.byKey(Key('simple-run-remove-$i')));
+        await tester.tap(find.byKey(Key('simple-run-remove-$i')));
+        await tester.pump();
+      }
+      expect(seq.targets('seq-1'), ['M31', 'M42', 'M45'], reason: 'precondition: still on their way');
+      seq.updateGate!.complete();
+      await tester.pumpAndSettle();
+      expect(seq.targets('seq-1'), ['M45']);
+      expect(c.read(simpleRunProvider).targets.map((t) => t.name), ['M45']);
+      await tester.pump(kSimpleResultLife + const Duration(seconds: 1)); // the Undo pills fade
+    });
+
+    for (final (word, editing) in [('Starting', null), ('Saving', 'M31')]) {
+      testWidgets('the sheet does not say $word while a target is on its way out', (tester) async {
+        final seq = _Seq();
+        final c = await _pump(tester, seq,
+            SimpleRunSheet(editing: editing, onShowSky: () {}, onPickInSky: () {}, onCreated: () {}));
+        final queue = c.read(simpleRunProvider.notifier);
+        expect(await queue.create(), isTrue);
+        queue.state = queue.state.copyWith(removing: true);
+        await tester.pump();
+        final button = find.byKey(Key(editing == null ? 'simple-run-start' : 'simple-run-save'));
+        expect(tester.widget<FilledButton>(button).onPressed, isNull);
+        expect(find.text('Starting…'), findsNothing);
+        expect(find.text('Saving…'), findsNothing);
+      });
+    }
+
+    testWidgets('the Pause buttons work while a removal is on its way', (tester) async {
+      final seq = _Seq();
+      final c = await _pump(
+          tester,
+          seq,
+          SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              SimpleRunSheet(onShowSky: () {}, onPickInSky: () {}, onCreated: () {}),
+              SimpleRunPanel(onAdd: () {}, onEdit: (_) {}),
+              const SimpleRunShutter(),
+            ]),
+          ));
+      await create(tester);
+      await pick(tester, c, _m42);
+      await create(tester);
+      await c.read(simpleRunProvider.notifier).startQueue();
+      c.read(selectedSequenceIdProvider.notifier).select('seq-1');
+      await imaging(tester, c, seq, _imaging(1, block: 'M31'));
+      seq.updateGate = Completer<void>();
+      Future<void> press(Finder button) async {
+        await tester.ensureVisible(button);
+        await tester.pump();
+        await tester.tap(button);
+        await tester.pump();
+        await tester.pump();
+      }
+
+      await press(find.byKey(const Key('simple-run-remove-1')));
+      expect(seq.calls.last, startsWith('remove-live seq-1'), reason: 'precondition: on its way');
+      await press(find.byKey(const Key('simple-run-pause-after-frame')));
+      expect(seq.calls.last, 'pause-after-frame seq-1');
+      await press(find.byType(SimpleRunShutter));
+      expect(seq.calls.last, 'pause seq-1');
+      seq.updateGate!.complete();
+      await tester.pumpAndSettle();
+      expect(c.read(simpleRunProvider).targets.map((t) => t.name), ['M31']);
+      await tester.pump(kSimpleResultLife + const Duration(seconds: 1)); // the Undo pill fades
+    });
+
+    testWidgets('a target removed while the start is on its way stays, and the message says why', (tester) async {
+      final (c, seq) = await queueOfThree(tester);
+      seq.startGate = Completer<void>();
+      final started = c.read(simpleRunProvider.notifier).startQueue();
+      await tester.pump();
+      expect(c.read(simpleRunProvider).busy, isTrue, reason: 'precondition');
+      await tester.ensureVisible(find.byKey(const Key('simple-run-remove-1')));
+      await tester.tap(find.byKey(const Key('simple-run-remove-1')));
+      await tester.pump();
+      seq.startGate!.complete();
+      expect(await started, isTrue);
+      await tester.pumpAndSettle();
+      expect(seq.targets('seq-1'), ['M31', 'M42', 'M45']);
+      expect(c.read(simpleRunProvider).targets.map((t) => t.name), ['M31', 'M42', 'M45']);
+      expect(c.read(simpleMessagesProvider).single.title,
+          'The queue is still updating on the rig. Try again in a moment.');
+    });
+
     testWidgets('on iOS a long press on a queued target lists Edit and Remove, and Remove removes it',
         variant: TargetPlatformVariant.only(TargetPlatform.iOS), (tester) async {
       // The queue's own narrow column, as the shell draws it.
@@ -3354,7 +3444,7 @@ void main() {
       final (c, seq) = await queueOfThree(tester);
       await longPress(tester, find.byKey(const Key('simple-run-edit-1')));
       // M42 goes another way (the × on another screen) while its menu is up.
-      await c.read(simpleRunProvider.notifier).remove(1);
+      await c.read(simpleRunProvider.notifier).remove('M42');
       await tester.pumpAndSettle();
       expect(seq.targets('seq-1'), ['M31', 'M45']);
       await tester.tap(find.text('Remove M42 from the queue'));
@@ -3371,7 +3461,7 @@ void main() {
       final (c, seq) = await queueOfThree(tester);
       await longPress(tester, find.byKey(const Key('simple-run-edit-1')));
       expect(find.byType(CupertinoActionSheet), findsOneWidget);
-      await c.read(simpleRunProvider.notifier).remove(1);
+      await c.read(simpleRunProvider.notifier).remove('M42');
       await tester.pumpAndSettle();
       await tester.tap(find.text('Remove M42 from the queue'));
       await tester.pumpAndSettle();
@@ -3393,6 +3483,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(seq.targets('seq-1'), ['M31', 'M42', 'M45']);
       expect(c.read(simpleRunProvider).targets.map((t) => t.name), ['M31', 'M42', 'M45']);
+    });
+
+    testWidgets('Undo puts nothing in a queue that came after the removal', (tester) async {
+      final (c, seq) = await queueOfThree(tester);
+      await tester.drag(find.byKey(const Key('simple-run-edit-0')), const Offset(-400, 0));
+      await tester.pumpAndSettle();
+      final pill = c.read(simpleMessagesProvider).single;
+      seq.bodies['other'] = seq.bodies['seq-1']!;
+      final queue = c.read(simpleRunProvider.notifier);
+      queue.state = SimpleRun(sequenceId: 'other', targets: queue.state.targets);
+      pill.actions.single.onPressed();
+      await tester.pumpAndSettle();
+      expect(seq.targets('other'), ['M42', 'M45']);
+      expect(c.read(simpleRunProvider).targets.map((t) => t.name), ['M42', 'M45']);
     });
 
     testWidgets('a target the rig could not remove stays, and nothing says it was removed', (tester) async {

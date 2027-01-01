@@ -238,7 +238,7 @@ void main() {
       frame(PlanFraming.none);
       expect(await run().create(), isTrue);
       final gone = c.read(simpleRunProvider).targets.first;
-      expect(await run().remove(0), isTrue);
+      expect(await run().remove('M31'), 0);
       expect(await run().restore(gone, 0), isTrue);
       untouched('put back');
     });
@@ -463,7 +463,7 @@ void main() {
         frame(PlanFraming.none);
         await run().create();
         final gone = c.read(simpleRunProvider).targets.first;
-        await run().remove(0);
+        await run().remove('M31');
         frame(_m31Moved);
         expect(await run().restore(gone, 0), isTrue);
         _expectFramed(_goTo(body(), 'M31'));
@@ -483,7 +483,7 @@ void main() {
       pick(_m42);
       await run().create();
       final gone = c.read(simpleRunProvider).targets.first;
-      await run().remove(0);
+      await run().remove('M31');
       expect(await run().restore(gone, 0), isTrue);
       expect(_hasFlats(body(), 'M31'), isTrue);
     });

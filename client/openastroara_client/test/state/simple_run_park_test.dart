@@ -253,7 +253,7 @@ void main() {
     expect(await run().create(), isTrue);
     final block = endFlatsBlock(['L'], RigCapabilities.everything);
     expect(await run().addCalibration(block), isTrue);
-    expect(await run().remove(0), isTrue);
+    expect(await run().remove('M31'), 0);
     expect(parks(), isTrue, reason: 'the queue is as it was until Start');
     expect(await run().startQueue(), isTrue);
     expect(parks(), isFalse);
