@@ -50,8 +50,8 @@ namespace OpenAstroAra.Test {
         [TestCase("auto", null, SettingSetBy.Ara)]
         [TestCase("south", SettingSetBy.Person, SettingSetBy.Ara)] // also when a person pressed Apply: it comes from a measurement
         [TestCase("north", SettingSetBy.Person, SettingSetBy.Person)] // picked in the settings, and the assistant only agrees
-        [TestCase("north", null, null)]
-        public void A_Dec_mode_from_the_assistant_is_Aras_unless_it_was_so_before(string before, string? setBy, string? expected) {
+        [TestCase("north", null, SettingSetBy.Ara)] // an older Ara set it, and the measurement says it again
+        public void A_Dec_mode_from_the_assistant_is_Aras_unless_a_person_had_picked_the_same(string before, string? setBy, string? expected) {
             var applied = GuiderService.WithGuidingAssistantApplied(Phd2() with { DecGuideMode = before, DecGuideModeSetBy = setBy },
                 new GuidingAssistantAppliedValues { DecGuideMode = "North" });
             Assert.That(applied.DecGuideModeSetBy, Is.EqualTo(expected));

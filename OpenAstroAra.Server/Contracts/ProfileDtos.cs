@@ -616,9 +616,9 @@ public static class SettingSetBy {
         EqualityComparer<T>.Default.Equals(before, saved) ? setBy : Person;
 
     /// <summary>Who set the value after the Guiding Assistant's results were applied: Ara, also when a person pressed Apply, for
-    /// they come from a measurement. One that was so already stays whose it was. Pure.</summary>
+    /// they come from a measurement. One that a person had set to the same stays the person's. Pure.</summary>
     public static string? AfterApply<T>(T before, T applied, string? setBy) =>
-        EqualityComparer<T>.Default.Equals(before, applied) ? setBy : Ara;
+        setBy == Person && EqualityComparer<T>.Default.Equals(before, applied) ? Person : Ara;
 }
 
 /// <summary>

@@ -89,8 +89,8 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
             ThrowOnError("set_mount_options", response);
         }
 
-        // #2518 — one Dec guide mode on its way at a time. A push reads the mode inside it, so a push that was built before the
-        // profile's mode changed does not send the old one after it. The innermost lock: only the one RPC runs under it.
+        // #2518 — one Dec guide mode on its way at a time, and it is read from the profile inside the lock: the last one that
+        // goes out is the profile's. The innermost lock: only the one RPC runs under it.
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed",
             Justification = "As _startGate: a send still running at Dispose releases it, and it holds no wait handle.")]
         private readonly SemaphoreSlim _decModeGate = new(1, 1);
@@ -107,18 +107,12 @@ namespace OpenAstroAra.Equipment.Equipment.MyGuider.PHD2 {
         private static Phd2SetDecGuideMode DecModeMessage(OpenAstroAra.Profile.Interfaces.IGuiderSettings guider) =>
             new() { Parameters = new() { Mode = MapDecGuideMode(guider.DecGuideMode) } };
 
-        /// <summary>#2518: set the Dec guide mode (Ara's word for it) on the running guider. Throws with the reason when the
-        /// guider did not take it.</summary>
-        public async Task SetDecGuideModeAsync(string mode, CancellationToken ct) {
+        /// <summary>#2518: send the profile's Dec guide mode to the running guider. Throws with the reason when the guider did not
+        /// take it.</summary>
+        public async Task SendDecGuideModeAsync(CancellationToken ct) {
             ct.ThrowIfCancellationRequested();
             RequireConnectedForLive();
-            var message = new Phd2SetDecGuideMode { Parameters = new() { Mode = MapDecGuideMode(mode) } };
-            await _decModeGate.WaitAsync(ct).ConfigureAwait(false);
-            try {
-                ThrowOnError(message.Method, await SendMessage<GenericPhdMethodResponse>(message, LiveRpcTimeoutMs, notifyOnError: false).ConfigureAwait(false));
-            } finally {
-                _decModeGate.Release();
-            }
+            ThrowOnError("set_dec_guide_mode", await SendProfileDecModeAsync(ct).ConfigureAwait(false));
         }
 
         /// <summary>Dither in RA only (or not) on the running guider (<c>set_dither_settings</c> RaOnly). With a one-way Dec

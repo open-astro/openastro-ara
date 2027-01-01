@@ -137,10 +137,11 @@ namespace OpenAstroAra.Test {
                 return Task.FromResult(which);
             }
 
-            public Task SendDecModeAsync(string mode) { Note($"dec {mode}"); return Task.CompletedTask; }
+            public Task SendDecModeAsync() { Note("dec mode"); return Task.CompletedTask; }
 
             /// <summary>As the guider's: a cancelled push sends nothing more.</summary>
-            public Task PushTuningAsync(CancellationToken ct) { ct.ThrowIfCancellationRequested(); Note("push"); return Task.CompletedTask; }
+            public Task PushTuningAsync(CancellationToken ct) { ct.ThrowIfCancellationRequested(); Note("push"); return GuiderTakesPush; }
+            public Task GuiderTakesPush = Task.CompletedTask;
 
             public GuidedCheckSample Check = new([], [], [], [], null);
 
@@ -499,6 +500,36 @@ namespace OpenAstroAra.Test {
             }
         }
 
+        /// <summary>An older Ara set them and kept no record: the next measurement that says the same makes them Ara's, so a flip
+        /// takes the mode back. A person's stay the person's.</summary>
+        [TestCase(null, SettingSetBy.Ara)]
+        [TestCase(SettingSetBy.Person, SettingSetBy.Person)]
+        public async Task A_one_way_mode_and_dither_without_a_record_become_Aras_when_they_are_measured_again(string? setBy, string expected) {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                Guide(store, "north", setBy, true, setBy);
+                rig.Recommendations = Advice(null, "North");
+
+                await RunAsync(svc).ConfigureAwait(false);
+
+                Assert.That(Guided(store), Is.EqualTo(("north", expected, (bool?)true, expected)));
+            }
+        }
+
+        [Test]
+        public async Task A_guider_that_goes_silent_during_the_push_does_not_hold_a_Stop() {
+            var (svc, rig, store) = Make();
+            using (svc) {
+                Guide(store, "north", SettingSetBy.Ara, null, null);
+                rig.Recommendations = Advice(870, null);
+                rig.GuiderTakesPush = new TaskCompletionSource().Task;
+                rig.OnApply = () => _ = svc.StopAsync();
+                svc.PushWait = TimeSpan.FromMilliseconds(50);
+
+                Assert.That((await RunAsync(svc).ConfigureAwait(false)).State, Is.EqualTo(GuidingTuneService.Stopped));
+            }
+        }
+
         [Test]
         public async Task A_Dec_mode_picked_by_hand_that_the_assistant_agrees_with_stays_the_persons() {
             var (svc, rig, store) = Make();
@@ -546,7 +577,7 @@ namespace OpenAstroAra.Test {
 
                 Assert.That((dto.State, store.GetPhd2Settings().DecGuideMode), Is.EqualTo((noAnswer ? GuidingTuneService.Failed : GuidingTuneService.Done, mode)));
                 // Only the mode when the guider is silent: a whole push to it held a Stop for more than a minute.
-                Assert.That(rig.Calls, noAnswer ? Does.Contain($"dec {mode}").And.Not.Contain("push") : Does.Contain("push"));
+                Assert.That(rig.Calls, noAnswer ? Does.Contain("dec mode").And.Not.Contain("push") : Does.Contain("push"));
             }
         }
 

@@ -781,7 +781,7 @@ public sealed class MeridianFlipExecutor : IMeridianFlipExecutor {
             var taken = true;
             if (guider.GetReading().Connected) { // else its connect brings the profile's, also one that is under way
                 try {
-                    await guider.SetDecGuideModeAsync("auto", CancellationToken.None);
+                    await guider.SendDecGuideModeAsync(CancellationToken.None);
                 } catch (Exception ex) {
                     taken = false;
                     Logger.Warning($"Meridian Flip - The guider did not take Dec guide mode Auto: {ex.Message}");

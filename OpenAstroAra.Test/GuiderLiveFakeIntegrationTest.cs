@@ -614,7 +614,7 @@ namespace OpenAstroAra.Test {
                 }
                 flip = Task.Run(async () => {
                     OneWayDecMode.TakeBack(store);
-                    await svc.SetDecGuideModeAsync("auto", CancellationToken.None).ConfigureAwait(false);
+                    await svc.SendDecGuideModeAsync(CancellationToken.None).ConfigureAwait(false);
                 });
                 flip.Wait(TimeSpan.FromSeconds(1)); // the guider is slow with this one; its next answers are not
             }
@@ -629,6 +629,9 @@ namespace OpenAstroAra.Test {
             await flip.ConfigureAwait(false);
 
             lock (modes) { Assert.That((modes[^1], modes.Count), Is.EqualTo(("Auto", 2)), string.Join(",", modes)); }
+            store.PutPhd2Settings(store.GetPhd2Settings() with { DecGuideMode = "south", DecGuideModeSetBy = SettingSetBy.Person });
+            await svc.SendDecGuideModeAsync(CancellationToken.None).ConfigureAwait(false);
+            lock (modes) { Assert.That(modes[^1], Is.EqualTo("South"), "one that the person saved just before the send is the one that goes"); }
         }
 
         [Test]

@@ -2175,8 +2175,8 @@ namespace OpenAstroAra.Test {
                     kept = savedMeanwhile is null ? kept : kept with { DecGuideMode = savedMeanwhile, DecGuideModeSetBy = SettingSetBy.Person };
                     return kept = f(kept) ?? kept;
                 });
-            guider.Setup(g => g.SetDecGuideModeAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                .Callback<string, CancellationToken>((m, _) => callLog.Add($"SetDecGuideMode({m})"))
+            guider.Setup(g => g.SendDecGuideModeAsync(It.IsAny<CancellationToken>()))
+                .Callback<CancellationToken>(_ => callLog.Add($"SetDecGuideMode({profileStore.Object.GetPhd2Settings().DecGuideMode})"))
                 .Returns(guiderTakesIt ? Task.CompletedTask : Task.FromException(new SequenceEntityFailedException("no mount")));
             if (!connected) {
                 guider.SetupStatus(() => new GuiderStatus(false, false));
@@ -2285,8 +2285,8 @@ namespace OpenAstroAra.Test {
             store.PutPhd2Settings(store.GetPhd2Settings() with { DecGuideMode = "north", DecGuideModeSetBy = SettingSetBy.Ara });
             profileStore.Setup(p => p.GetPhd2Settings()).Returns(store.GetPhd2Settings);
             profileStore.Setup(p => p.UpdatePhd2Settings(It.IsAny<Func<Phd2SettingsDto, Phd2SettingsDto?>>())).Returns<Func<Phd2SettingsDto, Phd2SettingsDto?>>(store.UpdatePhd2Settings);
-            guider.Setup(g => g.SetDecGuideModeAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                .Callback<string, CancellationToken>((m, _) => callLog.Add($"SetDecGuideMode({m})")).Returns(Task.CompletedTask);
+            guider.Setup(g => g.SendDecGuideModeAsync(It.IsAny<CancellationToken>()))
+                .Callback<CancellationToken>(_ => callLog.Add($"SetDecGuideMode({profileStore.Object.GetPhd2Settings().DecGuideMode})")).Returns(Task.CompletedTask);
             return (sut, store);
         }
 

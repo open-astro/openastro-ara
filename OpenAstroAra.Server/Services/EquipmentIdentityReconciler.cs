@@ -217,7 +217,8 @@ public sealed partial class EquipmentIdentityReconciler : IEquipmentIdentityReco
     }
 
     /// <summary>#2518 — the Dec mode, the backlash compensation and RA-only dither answer the old mount's backlash, so
-    /// they go, whoever set them. Written out: an empty value would leave the guider's own, which is the old mount's too. Returns what to tell the user, or nothing. Under the write gate.</summary>
+    /// they go, whoever set them. Written out: an empty value would leave the guider's own, which is the old mount's too.
+    /// Returns what to tell the user, or nothing. Under the write gate.</summary>
     private string ResetDecGuiding() {
         var told = string.Empty;
         _store.UpdatePhd2Settings(now => {
