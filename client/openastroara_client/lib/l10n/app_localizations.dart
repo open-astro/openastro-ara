@@ -5196,6 +5196,12 @@ abstract class AppLocalizations {
   /// **'dome shutter still closing'**
   String get estopDomeShutterCloses;
 
+  /// Message after a reconnect: an Emergency Stop that this app missed. It is over, so no alarm rings. time is 24 h, with the day when it is not today
+  ///
+  /// In en, this message translates to:
+  /// **'Emergency Stop, {time}: pressed while this app had no link to the rig.'**
+  String estopMissed(String time);
+
   /// Emergency Stop result; parts is the comma-separated list of what each step did
   ///
   /// In en, this message translates to:

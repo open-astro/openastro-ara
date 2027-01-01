@@ -722,10 +722,17 @@ Ara assumes you're asleep while it works:
   looks, until you close it or a later stop works. **Send again** sends the stop once more.
 - **Audible alarm**: when anything above reports UNSAFE, the app shows a red alarm over every page at
   once and, after a short silent delay (default 5 s — silence it from the screen before it ever
-  rings), loops an alarm tone at full volume until you silence it or conditions clear. Press
-  **Silence**, or on a keyboard Tab and then Enter; other keys do nothing, so typing cannot silence it.
-  The alarm ends a move of the mount by hand. An Emergency Stop you press on this device raises no
-  alarm on it; other devices still get one. When you open the app, come back to it, or its link to
+  rings), loops an alarm tone at full volume until you silence it or, for the weather, conditions
+  clear. Press **Silence**, or on a keyboard Tab and then Enter; other keys do nothing, so typing
+  cannot silence it. The alarm ends a move of the mount by hand. An Emergency Stop you press on this
+  device raises no alarm on it; other devices still get one, and there it rings until somebody
+  presses **Silence**, also when the weather turns safe meanwhile. An Emergency Stop from the time
+  the app had no link to the rig does not ring. When the link comes back by itself and the rig still
+  has what the app missed, the app shows a message with its time, which stays until you close it. This
+  message does not come when the app missed more than 1000 events of the rig (each guide frame is one,
+  so a phone that sleeps for long is enough), when the app or the rig started again, or when you press
+  Connect on the rig card. The rig's own notice of the stop is under the bell in each case, and Simple
+  Mode also shows it as a message. When you open the app, come back to it, or its link to
   the rig returns, the app asks the rig whether conditions are unsafe. If they are, the alarm shows
   with the reason and the time since when. It rings if a plan is on the rig or if the link was lost;
   if you open the app with no plan on the rig, it shows without the tone until a plan starts. If it is

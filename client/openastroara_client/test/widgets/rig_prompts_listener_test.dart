@@ -79,6 +79,10 @@ const _turn = RigPrompt(
     turnDeg: 32.4,
   ),
 );
+final _stop = RigPrompt(
+  RigPromptKind.emergencyStopMissed,
+  at: DateTime(2026, 1, 2, 2, 14),
+);
 const _guide = RigPrompt(RigPromptKind.guideStartFailed, rigWords: 'star lost');
 
 void main() {
@@ -115,7 +119,7 @@ void main() {
     await pump(tester);
     expect(dialog, findsNothing);
     await rigSays(tester, [_dew]);
-    await rigSays(tester, [_dew, _cooler, _calibration, _guide, _mount, _gone, _waits]);
+    await rigSays(tester, [_dew, _cooler, _calibration, _guide, _mount, _gone, _stop, _waits]);
     expect(dialog, findsOneWidget);
     for (final words in [
       'Dew may be forming',
@@ -124,6 +128,7 @@ void main() {
       "Guiding didn't start: star lost.",
       "Mount didn't connect",
       'M42 is no longer on the list',
+      '02:14: pressed while this app had no link to the rig.',
     ]) {
       expect(find.textContaining(words), findsOneWidget);
       expect(

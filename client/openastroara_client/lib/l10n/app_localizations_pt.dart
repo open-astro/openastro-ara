@@ -3046,6 +3046,11 @@ class AppLocalizationsPt extends AppLocalizations {
   String get estopDomeShutterCloses => 'dome shutter still closing';
 
   @override
+  String estopMissed(String time) {
+    return 'Emergency Stop, $time: pressed while this app had no link to the rig.';
+  }
+
+  @override
   String estopSummary(String parts) {
     return 'Emergency stop executed: $parts.';
   }
@@ -18328,6 +18333,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get estopDomeShutterCloses => 'janela da cúpula ainda fechando';
+
+  @override
+  String estopMissed(String time) {
+    return 'Parada de emergência, $time: acionada enquanto este app estava sem conexão com o setup.';
+  }
 
   @override
   String estopSummary(String parts) {

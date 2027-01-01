@@ -14,6 +14,7 @@ import '../../state/settings/equipment_connection_state.dart'
 import '../../state/simple_messages_state.dart';
 import '../../state/simple_run_state.dart';
 import '../../util/friendly_error.dart';
+import '../../util/rig_time.dart';
 import '../../widgets/camera_turn_page.dart';
 import '../../widgets/rig_prompts_listener.dart'
     show answerRigPromptSwap, rigPromptDeviceName, rigPromptSwapWords;
@@ -230,6 +231,14 @@ class _SimpleRigPromptsState extends ConsumerState<SimpleRigPrompts> {
         SimpleMessageKind.warning,
         l10n.planEditedTargetGone(prompt.target!),
         origin: SimpleStatusOrigin.plan,
+      ),
+      RigPromptKind.emergencyStopMissed => _messages.show(
+        SimpleMessageKind.warning,
+        l10n.estopMissed(rigTimeText(l10n, prompt.at!)),
+        // Nobody may be looking: only the person puts it away.
+        sticky: true,
+        // It is over: on Monitor what waits for the person goes first.
+        fromRig: true,
       ),
       RigPromptKind.mountHomeOnConnect => throw StateError(
         'the mount Home question has its own banner',

@@ -857,6 +857,7 @@
   "estopFocuserStopped": "focalizador parado",
   "estopFlatCoverStopped": "tampa do painel de flat parada",
   "estopDomeShutterCloses": "janela da cúpula ainda fechando",
+  "estopMissed": "Parada de emergência, {time}: acionada enquanto este app estava sem conexão com o setup.",
   "estopSummary": "Parada de emergência executada: {parts}.",
   "estopCheckRig": "VERIFIQUE O SETUP: {failures}.",
   "estopFailAbortRuns": "FALHA AO ABORTAR A SEQUÊNCIA (ela pode ainda estar rodando)",

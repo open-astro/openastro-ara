@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show Random;
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,9 +7,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/models/safety_verdict.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/models/sequence/sequence_summary.dart';
+import 'package:openastroara/models/ws_event.dart';
 import 'package:openastroara/services/safety_verdict_api.dart';
 import 'package:openastroara/state/alarm/flip_alert_state.dart';
+import 'package:openastroara/state/alarm/local_emergency_stop_state.dart';
 import 'package:openastroara/state/alarm/safety_alarm_state.dart';
+import 'package:openastroara/state/rig_prompts_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
 
 import '../../support/flip_alert_rig.dart';
@@ -42,6 +46,7 @@ class _Server extends Notifier<AraServer?> {
 }
 
 final _server = NotifierProvider(_Server.new);
+const _sameRig = AraServer(hostname: '10.0.0.7', port: 5555, uuid: 'a');
 const _otherRig = AraServer(hostname: '10.0.0.8', port: 5555, uuid: 'b');
 
 const _safe = SafetyVerdict(SafetyVerdictState.safe);
@@ -61,6 +66,12 @@ Map<String, dynamic> _rain(int hour) => {
   'since': DateTime.utc(2026, 12, 15, hour).toIso8601String(),
 };
 
+/// The module on its own, with no device to ask.
+class _Prompts extends RigPromptsNotifier {
+  @override
+  List<RigPrompt> build() => const [];
+}
+
 typedef _Rig = ({
   FakeAsync async,
   FlipRig rig,
@@ -71,6 +82,12 @@ typedef _Rig = ({
 extension on _Rig {
   SafetyAlarmState get alarm => c.read(safetyAlarmProvider);
   SafetyAlarmController get controller => c.read(safetyAlarmProvider.notifier);
+
+  /// What the person is told of the stops this app missed, by their time.
+  List<DateTime> get missedStops => [
+    for (final p in c.read(rigPromptsProvider))
+      if (p.kind == RigPromptKind.emergencyStopMissed) p.at!,
+  ];
 
   void settle() {
     for (var i = 0; i < 4; i++) {
@@ -141,6 +158,7 @@ void main() {
     final c = ProviderContainer(
       overrides: [
         ...rig.overrides,
+        rigPromptsProvider.overrideWith(_Prompts.new),
         safetyVerdictApiProvider.overrideWithValue(api),
         activeServerProvider.overrideWith((ref) => ref.watch(_server)),
       ],
@@ -417,7 +435,7 @@ void main() {
       const unsafe = SafetyVerdict(SafetyVerdictState.unsafe);
       r.readsOnReturn(unsafe);
       r.controller.silence();
-      r.moveTo(const AraServer(hostname: '10.0.0.7', port: 5555, uuid: 'a'));
+      r.moveTo(_sameRig);
       expect(r.alarm.showing, isFalse, reason: 'the same rig');
       r.moveTo(_otherRig);
       expect(r.alarm.showing, isTrue);
@@ -586,19 +604,188 @@ void main() {
     });
   });
 
-  test('a safe event sent again ends an emergency stop before and after the answer', () {
-    for (final answersFirst in [true, false]) {
-      run((r) {
-        r.send('safety.emergency_stop');
-        r.drop();
-        final gate = r.verdict.gate = Completer<void>();
-        if (answersFirst) gate.complete();
+  test('an emergency stop sent again is told with its time and rings nothing', () {
+    void stop(_Rig r) => r.send('safety.emergency_stop', replayed: true);
+    for (final (order, reconnect) in [
+      ('before the read', (_Rig r) {
+        stop(r);
         r.comeBack();
-        expect(r.alarm.showing, isTrue);
+      }),
+      ('during the read', (_Rig r) {
+        final gate = r.verdict.gate = Completer<void>();
+        r.comeBack();
+        stop(r);
+        gate.complete();
+      }),
+      ('after the read', (_Rig r) {
+        r.comeBack();
+        stop(r);
+      }),
+      ('with a stop pressed here meanwhile, which can be another one', (_Rig r) {
+        r.c.read(localEmergencyStopProvider.notifier).pressed();
+        r.comeBack();
+        stop(r);
+      }),
+    ]) {
+      run((r) {
+        r.drop();
+        reconnect(r);
+        r.async.elapse(const Duration(minutes: 5));
+        expect(r.alarm.showing, isFalse, reason: order);
+        expect(r.rig.player.calls, isEmpty, reason: order);
+        expect(r.missedStops, [DateTime.utc(2026, 12, 16, 2, 44)], reason: order);
+      });
+    }
+  });
+
+  test('an emergency stop rings until Silence, whatever the weather does', () {
+    for (final (what, weather) in [
+      ('live', (_Rig r) => r.send('safety.safe')),
+      ('sent again', (_Rig r) {
+        r.drop();
+        r.verdict.gate = Completer<void>();
+        r.comeBack();
         r.send('safety.safe', replayed: true);
-        expect(r.alarm.showing, isFalse, reason: 'answers first: $answersFirst');
-        if (!answersFirst) gate.complete();
-        r.settle();
+      }),
+      ('read', (_Rig r) => r.gap()),
+    ]) {
+      run((r) {
+        r.ringsLive();
+        r.send('safety.emergency_stop');
+        weather(r);
+        r.async.elapse(const Duration(minutes: 5));
+        expect(r.alarm.ringing, isTrue, reason: what);
+        expect(r.missedStops, isEmpty, reason: 'this one rang');
+        r.controller.silence();
+        r.gap();
+        r.async.elapse(const Duration(minutes: 5));
+        expect(r.alarm.showing, isFalse, reason: what);
+      });
+    }
+  });
+
+  test('an emergency stop alarm is of one rig, at any of its addresses', () {
+    run((r) {
+      r.send('safety.emergency_stop');
+      r.async.elapse(const Duration(seconds: 5));
+      r.moveTo(_sameRig);
+      expect(r.alarm.ringing, isTrue, reason: 'nobody has seen it');
+      r.moveTo(_otherRig);
+      expect(r.alarm.showing, isFalse);
+
+      r.send('safety.emergency_stop');
+      expect(r.alarm.showing, isTrue, reason: 'the other rig has its own');
+      r.controller.silence();
+      r.moveTo(_sameRig);
+      r.async.elapse(const Duration(minutes: 5));
+      expect(r.alarm.showing, isFalse);
+    });
+  });
+
+  // The rig's clock starts anywhere and jumps at a restart; the app's runs on.
+  test('in any order, each emergency stop rings when it is live and is told when it was missed', () {
+    for (var seed = 0; seed < 300; seed++) {
+      final random = Random(seed);
+      final log = <String>[];
+      run((r) {
+        var rigTime = DateTime.utc(2026, 12, 15, random.nextInt(24));
+        var up = true;
+        var unsafe = false;
+        // An older rig names no start of the weather.
+        final older = random.nextBool();
+        var here = _sameRig;
+        final gap = <WsEvent>[];
+        // What must be true.
+        var rings = false;
+        final told = <DateTime>[];
+
+        void emit(String type, [Map<String, dynamic> payload = const {}]) {
+          final event = WsEvent(
+            type: type,
+            ts: rigTime,
+            seq: 0,
+            payload: payload,
+            replayed: !up,
+          );
+          up ? r.rig.events.add(event) : gap.add(event);
+          r.settle();
+        }
+
+        void link(bool now) {
+          if (now == up) return;
+          up = now;
+          if (!now) return r.drop();
+          final gate = random.nextBool() ? Completer<void>() : null;
+          r.verdict.gate = gate;
+          r.verdict.error = random.nextInt(4) == 0 ? StateError('no') : null;
+          final early = random.nextBool();
+          if (!early) r.comeBack();
+          for (final event in gap) {
+            r.rig.events.add(event);
+            r.settle();
+            if (event.type == 'safety.emergency_stop') told.add(event.ts);
+          }
+          gap.clear();
+          if (early) r.comeBack();
+          r.verdict.gate = null;
+          gate?.complete();
+          r.settle();
+          r.verdict.error = null;
+        }
+
+        for (var step = 0; step < 20; step++) {
+          final wait = Duration(seconds: 1 + random.nextInt(15));
+          rigTime = rigTime.add(wait);
+          r.async.elapse(wait);
+          final what = random.nextInt(8);
+          log.add('$what');
+          switch (what) {
+            case 0:
+              emit('safety.emergency_stop');
+              rings |= up;
+            case 1:
+              unsafe = !unsafe;
+              r.verdict.answer = unsafe
+                  ? SafetyVerdict(SafetyVerdictState.unsafe, since: older ? null : rigTime)
+                  : _safe;
+              emit(
+                unsafe ? 'safety.unsafe' : 'safety.safe',
+                unsafe && !older ? {'since': rigTime.toIso8601String()} : const {},
+              );
+            case 2:
+              link(!up);
+            case 3:
+              unawaited(r.controller.readFromRig());
+              r.settle();
+            case 4:
+              r.controller.silence();
+              rings = false;
+            case 5: // The daemon restarts: what was missed is not sent again.
+              link(false);
+              gap.clear();
+              rigTime = rigTime.subtract(Duration(hours: random.nextInt(3)));
+              link(true);
+            case 6:
+              final prompts = r.c.read(rigPromptsProvider);
+              if (prompts.isEmpty) break;
+              r.c.read(rigPromptsProvider.notifier).close(prompts.first);
+              told.removeAt(0);
+            case 7: // The app moves to another rig, or finds this one elsewhere.
+              link(false);
+              gap.clear();
+              final next = [_sameRig, _otherRig][random.nextInt(2)];
+              rings &= next == here;
+              here = next;
+              r.moveTo(next);
+              up = true;
+          }
+          expect(
+            r.alarm.showing && r.alarm.reason.contains(kEmergencyStopReason),
+            rings,
+            reason: 'seed $seed: $log',
+          );
+          expect(r.missedStops, told, reason: 'seed $seed: $log');
+        }
       });
     }
   });

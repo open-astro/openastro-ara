@@ -7,6 +7,7 @@ import 'package:openastroara/state/plan_edit_lost_state.dart';
 
 import 'fake_rig.dart';
 import 'looks.dart';
+import 'way_in.dart';
 
 /// What the rig warns of or asks right now
 /// reaches both looks, in the form each has for it.
@@ -170,6 +171,36 @@ void main() {
     testWidgets('${look.title}: a hand swap that already waits when the app starts is asked', (tester) async {
       final shell = await showLook(tester, look, FakeRig({wheelPath: wheel(pending: 1)}));
       expect(install, findsOneWidget);
+      await closeLook(tester, shell);
+    });
+  }
+
+  for (final look in [Look.simple, Look.phone]) {
+    testWidgets('${look.title}: on Monitor a missed Emergency Stop waits behind the filter question', (tester) async {
+      final link = RigLink();
+      final rig = FakeRig({wheelPath: wheel(pending: 1)});
+      final shell = await showLook(tester, look, rig, socket: link.call);
+      link.drop();
+      await tester.pump(const Duration(seconds: 15));
+      link.comeBack(missed: ['safety.emergency_stop']);
+      await tester.pump(const Duration(seconds: 40));
+      await settle(tester);
+      await openPhoneMenu(tester);
+      await tester.tap(find.text('Monitor').hitTestable());
+      await settle(tester);
+      Finder onMonitor(Finder f) => find.descendant(of: find.byKey(const Key('simple-monitor')), matching: f);
+      final stop = onMonitor(find.textContaining('pressed while this app had no link'));
+      expect(onMonitor(install), findsOneWidget);
+      expect(stop, findsNothing);
+
+      rig.answers[wheelPath] = wheel(current: 1);
+      await tester.tap(onMonitor(isIn));
+      await settle(tester);
+      expect(onMonitor(install), findsNothing);
+      expect(stop, findsOneWidget);
+      await tester.pump(const Duration(minutes: 10));
+      await settle(tester);
+      expect(stop, findsOneWidget, reason: 'until the person closes it');
       await closeLook(tester, shell);
     });
   }

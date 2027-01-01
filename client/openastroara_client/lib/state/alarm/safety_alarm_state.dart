@@ -11,6 +11,7 @@ import '../../models/safety_verdict.dart';
 import '../../models/server.dart';
 import '../../models/ws_event.dart';
 import '../../services/safety_verdict_api.dart';
+import '../rig_prompts_state.dart';
 import '../saved_server_state.dart';
 import '../sequencer/sequence_list_state.dart';
 import '../server_state.dart' show sameRig;
@@ -198,8 +199,10 @@ const kSafetyVerdictRetry = Duration(seconds: 10);
 /// exactly this), so the modal pops immediately and the tone starts after the
 /// configured silent delay (default 5 s — a glance at the screen beats a
 /// 3 a.m. siren for a passing cloud you were watching anyway). `safety.safe`
-/// auto-silences; the modal's Silence button stops it manually. The master
-/// on/off is the existing Notifications "Sound alert" toggle.
+/// auto-silences the weather's alarm. The modal's Silence button stops any
+/// alarm, and only it stops an emergency stop's: a sky that clears says nothing
+/// of a stop that nobody has seen (#2467). The master on/off is the existing
+/// Notifications "Sound alert" toggle.
 ///
 /// 2026-12-03 — a run held because the mount stopped tracking
 /// (`sequence.paused` with reason_code `tracking_lost`) rings too, with the
@@ -210,6 +213,8 @@ const kSafetyVerdictRetry = Duration(seconds: 10);
 /// read when the link comes up and when the app comes back ([readFromRig]). It
 /// starts a weather alarm that was missed and ends one that is over, and nothing
 /// else: not an emergency stop, not a tracking stop. No answer changes nothing.
+/// An emergency stop from the gap, which the rig sends again, is over: it is told
+/// with its time ([RigPromptKind.emergencyStopMissed]) and does not ring.
 class SafetyAlarmController extends Notifier<SafetyAlarmState> {
   Timer? _delayTimer;
   SafetyAlarmPlayer? _player;
@@ -217,9 +222,9 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
   // end silences it (never a weather alarm). A set: parallel runs can both be
   // held (2026-12-04 review).
   final Set<String> _trackingRunIds = {};
-  // What stands, with its reason (2026-12-04 review): weather and an emergency
-  // stop until `safety.safe`, a tracking stop until its runs go on. The alarm
-  // ends only when all are settled.
+  // What stands, with its reason (2026-12-04 review): weather until
+  // `safety.safe`, a tracking stop until its runs go on, an emergency stop until
+  // Silence. The alarm ends only when all are settled.
   final Map<SafetyAlarmCause, String> _standing = {};
   // The newest spell of unsafe weather known, by its start on the rig's clock:
   // reads and events name the same spell with it.
@@ -263,18 +268,16 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
           if (!_isNews(event, since)) return;
           _onUnsafe(SafetyVerdict.reasonsOf(event.payload), since);
         case 'safety.emergency_stop':
+          if (event.replayed) {
+            ref.read(rigPromptsProvider.notifier).emergencyStopMissed(event.ts);
+            return;
+          }
           // Pressed on this device: no alarm for the person who is standing
           // here. One that already stands for another reason stays.
           if (ref.read(localEmergencyStopProvider.notifier).recent) return;
           trigger(SafetyAlarmCause.emergency, kEmergencyStopReason);
         case 'safety.safe':
-          // The rig's answer is about the weather: it says nothing of a stop.
-          _standing.remove(SafetyAlarmCause.emergency);
-          if (_isNews(event, event.ts)) {
-            _onWeatherOver();
-          } else {
-            _endIfSettled();
-          }
+          if (_isNews(event, event.ts)) _onWeatherOver();
         case 'sequence.paused':
           if (event.payload['reason_code'] != 'tracking_lost') {
             // The held run paused again for another reason: the user's
@@ -308,6 +311,7 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
       if (_rig case final rig? when !sameRig(rig, server)) {
         _spell = null; // on the clock of the other rig
         _spellSilenced = false;
+        _settleAll(); // what stands is of the other rig too
       }
       _rig = server;
     }, fireImmediately: true);
@@ -406,10 +410,8 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
     }
   }
 
-  void _readAgainLater() {
-    _readAgain?.cancel();
-    _readAgain = Timer(kSafetyVerdictRetry, readFromRig);
-  }
+  void _readAgainLater() =>
+      _readAgain = Timer(kSafetyVerdictRetry, readFromRig);
 
   void _forgetRead() {
     _read++;
@@ -539,6 +541,10 @@ class SafetyAlarmController extends Notifier<SafetyAlarmState> {
   /// (2026-12-04 review), and neither must a reconnect in the same spell.
   void silence() {
     _spellSilenced |= _standing.containsKey(SafetyAlarmCause.weather);
+    _settleAll();
+  }
+
+  void _settleAll() {
     _trackingRunIds.clear();
     _standing.clear();
     _endIfSettled();

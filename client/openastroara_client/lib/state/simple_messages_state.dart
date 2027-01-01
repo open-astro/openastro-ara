@@ -216,8 +216,8 @@ class SimpleMessage {
   /// it never fades, only × closes it.
   final bool sticky;
 
-  /// One of the rig's notices, which can stay up all night: Monitor's top line
-  /// puts what is wrong now before it.
+  /// One of the rig's notices, or an Emergency Stop that this app missed: it can
+  /// stay up all night, so Monitor's top line puts what is wrong now before it.
   final bool fromRig;
 
   /// Standard Mode shows it too, over Emergency Stop's bar, so it stays when

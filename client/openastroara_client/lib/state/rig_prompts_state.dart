@@ -9,6 +9,7 @@ import '../models/filter_wheel_status.dart';
 import '../models/guider_status.dart';
 import '../models/mount_status.dart';
 import '../models/sequence/sequence_summary.dart';
+import '../models/server.dart';
 import '../models/switch_device.dart';
 import '../models/ws_event_types.dart';
 import '../services/guider_api.dart' show GuideStartFailed;
@@ -30,6 +31,7 @@ import 'plan_edit_lost_state.dart';
 import 'saved_server_state.dart';
 import 'sequencer/sequence_editor_state.dart';
 import 'sequencer/sequence_list_state.dart';
+import 'server_state.dart' show sameRig;
 import 'settings/equipment_connection_state.dart' show EquipmentDeviceType;
 import 'simple_calibration_state.dart' show simpleCalibrationRunStateProvider;
 import 'ws/ws_providers.dart';
@@ -78,6 +80,11 @@ enum RigPromptKind {
   /// (`MountHomeConnectBanner`), never as the dialog or a pill; to drop it,
   /// remove this kind, [RigPromptsNotifier.confirmHome] and that banner.
   mountHomeOnConnect,
+
+  /// #2467 — Emergency Stop was pressed while this app had no link. It is over,
+  /// so no alarm rings for it, but nobody here has seen it: it stays until the
+  /// person closes it.
+  emergencyStopMissed,
 }
 
 /// One open Prompt: its facts, and no sentence of the app's. The look that
@@ -94,6 +101,7 @@ class RigPrompt {
     this.current,
     this.switchUp = false,
     this.turn,
+    this.at,
   });
 
   final RigPromptKind kind;
@@ -125,6 +133,9 @@ class RigPrompt {
   /// [RigPromptKind.turnCamera]: for which target, and how far.
   final CameraTurnInfo? turn;
 
+  /// [RigPromptKind.emergencyStopMissed]: when, on the rig's clock.
+  final DateTime? at;
+
   @override
   bool operator ==(Object other) =>
       other is RigPrompt &&
@@ -136,7 +147,8 @@ class RigPrompt {
       other.slot == slot &&
       other.current == current &&
       other.switchUp == switchUp &&
-      other.turn == turn;
+      other.turn == turn &&
+      other.at == at;
 
   @override
   int get hashCode => Object.hash(
@@ -149,6 +161,7 @@ class RigPrompt {
     current,
     switchUp,
     turn,
+    at,
   );
 }
 
@@ -162,6 +175,10 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
   /// The diagnostics open at the last look: a Prompt is raised when one opens.
   var _diagnostics = const <String>{};
   bool _coolerOff = false;
+
+  /// The rig that the open Prompts are of, also while the app is on none.
+  AraServer? _rig;
+
   RigPrompt? _waiting;
 
   /// The hand swap the wheel waits for, open or closed by hand.
@@ -186,7 +203,12 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
 
   @override
   List<RigPrompt> build() {
-    ref.watch(activeServerProvider);
+    final server = ref.watch(activeServerProvider);
+    final moved = switch ((_rig, server)) {
+      (final from?, final to?) => !sameRig(from, to),
+      _ => false,
+    };
+    _rig = server ?? _rig;
     _diagnostics = const {};
     _coolerOff = false;
     _waiting = null;
@@ -237,7 +259,12 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
       _onWheel(ref.read(filterWheelProvider));
       _onMountPose(ref.read(mountProvider).value);
     });
-    return const [];
+    // The rig says the rest again; a missed stop it sends once.
+    return [
+      if (!moved)
+        for (final p in stateOrNull ?? const <RigPrompt>[])
+          if (p.kind == RigPromptKind.emergencyStopMissed) p,
+    ];
   }
 
   void _raise(RigPrompt prompt) {
@@ -578,6 +605,12 @@ class RigPromptsNotifier extends Notifier<List<RigPrompt>> {
     await ref.read(mountProvider.notifier).confirmHome();
     close(prompt);
   }
+
+  /// The rig sent an Emergency Stop of [at] again after the link came back. Told
+  /// by the safety alarm, which rings for a live one: between the two no stop
+  /// gets lost, also while no look is there to show it.
+  void emergencyStopMissed(DateTime at) =>
+      _raise(RigPrompt(RigPromptKind.emergencyStopMissed, at: at));
 
   /// The person closed [prompt].
   void close(RigPrompt prompt) => _withdraw((p) => p == prompt);

@@ -4513,6 +4513,8 @@ Step 0, before the `safety.emergency_stop` event and every rung (#2066): the sto
 
 Bundle small audio in WILMA app: `assets/audio/safety_alarm.wav` (~30s loop, ~50 KB), plus 3-4 alternative tones. Use `audioplayers` Flutter plugin. Volume forced to max during alert. Vibration on mobile via `vibration` plugin.
 
+An Emergency Stop from another device rings until Silence; `safety.safe` ends the weather's alarm alone. One that the rig sends again after a reconnect does not ring: the client raises the Prompt `emergencyStopMissed`, a message with its time (#2467).
+
 ### 35.6 API
 
 Profile schema gains a `safety_policy` object:
