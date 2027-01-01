@@ -1984,7 +1984,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get shellBedtimeTitle => 'Before you sleep';
 
   @override
-  String get shellBedtimeAllGood => 'Everything is ready for the night.';
+  String get shellBedtimeAllGood => 'Ready for the night.';
 
   @override
   String get shellBedtimeAnswer => 'Got it — let me go to bed';
@@ -8038,11 +8038,11 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get safetyAlarmPhoneNote =>
-      'This phone sounds and vibrates until you silence the alarm.';
+      'This phone sounds and vibrates. Keep the app open, the screen on and the volume up.';
 
   @override
   String get safetyAlarmPhoneNoteSilent =>
-      'This phone vibrates until you silence the alarm.';
+      'This phone vibrates. Keep the app open and the screen on.';
 
   @override
   String alarmSoundNoPlugins(String plugins) {
@@ -11918,13 +11918,27 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String preSleepAlarmOn(String device) {
-    return 'Alarm device: $device (alarm sound on)';
+    return 'Alarm device: $device (alarm sound on). Keep the app open on it, with the volume up. A phone or tablet must keep the screen on; a computer must stay awake.';
   }
 
   @override
   String preSleepAlarmOff(String device) {
-    return 'Alarm device: $device — alarm sound is OFF';
+    return 'Alarm device: $device — alarm sound is OFF. Turn it on in Settings → Your night → Notifications.';
   }
+
+  @override
+  String preSleepAlarmOffSimple(String device) {
+    return 'Alarm device: $device — alarm sound is OFF. Turn it on in All settings › Notifications.';
+  }
+
+  @override
+  String bedtimeAlarmOn(String device) {
+    return 'Alarm: $device. App open, screen on, volume up.';
+  }
+
+  @override
+  String get bedtimeAlarmOff =>
+      'Alarm sound is OFF. Turn it on in All settings › Notifications.';
 
   @override
   String preSleepCheckedAt(String time) {
@@ -17220,7 +17234,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get shellBedtimeTitle => 'Antes de dormir';
 
   @override
-  String get shellBedtimeAllGood => 'Tudo pronto para a noite.';
+  String get shellBedtimeAllGood => 'Tudo pronto.';
 
   @override
   String get shellBedtimeAnswer => 'Entendi — vou dormir';
@@ -23344,11 +23358,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get safetyAlarmPhoneNote =>
-      'Este celular toca e vibra até você silenciar o alarme.';
+      'Este celular toca e vibra. Deixe o app aberto, a tela ligada e o volume alto.';
 
   @override
   String get safetyAlarmPhoneNoteSilent =>
-      'Este celular vibra até você silenciar o alarme.';
+      'Este celular vibra. Deixe o app aberto e a tela ligada.';
 
   @override
   String alarmSoundNoPlugins(String plugins) {
@@ -27270,13 +27284,27 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String preSleepAlarmOn(String device) {
-    return 'Aparelho do alarme: $device (som do alarme ligado)';
+    return 'Aparelho do alarme: $device (som do alarme ligado). Deixe o app aberto nele, com o volume alto. Um celular ou tablet precisa ficar com a tela ligada; um computador não pode suspender.';
   }
 
   @override
   String preSleepAlarmOff(String device) {
-    return 'Aparelho do alarme: $device — o som do alarme está DESLIGADO';
+    return 'Aparelho do alarme: $device — o som do alarme está DESLIGADO. Ligue em Configurações → Your night → Notifications.';
   }
+
+  @override
+  String preSleepAlarmOffSimple(String device) {
+    return 'Aparelho do alarme: $device — o som do alarme está DESLIGADO. Ligue em Todos os ajustes › Notifications.';
+  }
+
+  @override
+  String bedtimeAlarmOn(String device) {
+    return 'Alarme: $device. App aberto, tela ligada, volume alto.';
+  }
+
+  @override
+  String get bedtimeAlarmOff =>
+      'Som do alarme DESLIGADO. Ligue em Todos os ajustes › Notifications.';
 
   @override
   String preSleepCheckedAt(String time) {

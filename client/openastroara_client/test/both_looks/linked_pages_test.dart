@@ -75,6 +75,7 @@ void main() {
         'Sequência desta noite — verificação pré-voo',
         'Horas sem supervisão: escuridão astronômica (o sol decide)',
         'Aparelho do alarme: nenhum cliente conectado',
+        'Eu sei — vou dormir',
       ]) {
         expect(find.text(line), findsOneWidget);
       }

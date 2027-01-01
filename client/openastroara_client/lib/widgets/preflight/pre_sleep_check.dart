@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n.dart';
 import '../../state/preflight/preflight_state.dart';
+import '../../state/simple_mode_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../util/friendly_error.dart';
 import '../adaptive_controls.dart';
@@ -30,6 +31,7 @@ class PreSleepCheck extends ConsumerWidget {
         switch (checklist) {
           AsyncData(:final value) when value != null => PreflightChecklistCard(
             checklist: value,
+            simple: ref.watch(simpleModeActiveProvider),
           ),
           AsyncData() => Text(l.preSleepNone, style: dim),
           AsyncError(:final error) => Text(
@@ -60,14 +62,20 @@ class PreSleepCheck extends ConsumerWidget {
               icon: const Icon(Icons.refresh, size: 18),
               label: Text(l.preSleepRefresh),
             ),
-            if (checklist.asData?.value != null)
+            if (checklist.asData?.value case final night?)
               FilledButton(
                 onPressed: acked
                     ? null
                     : () => ref
                           .read(preflightPromptProvider.notifier)
                           .acknowledgeTonight(),
-                child: Text(acked ? l.preSleepAnswered : l.preSleepAllGood),
+                child: Text(
+                  acked
+                      ? l.preSleepAnswered
+                      : night.ready
+                      ? l.preSleepAllGood
+                      : l.preSleepBedAnyway,
+                ),
               ),
           ],
         ),

@@ -89,6 +89,7 @@ class SimpleMessagePills extends ConsumerStatefulWidget {
   const SimpleMessagePills({
     super.key,
     required this.maxHeight,
+    this.viewHeight = double.infinity,
     this.onOpen,
     this.inCard = false,
     this.folded = false,
@@ -99,6 +100,10 @@ class SimpleMessagePills extends ConsumerStatefulWidget {
   });
 
   final double maxHeight;
+
+  /// What is in view of them before they scroll: a question with one answer
+  /// keeps to it, so that its button is in sight.
+  final double viewHeight;
 
   /// On a phone held sideways: an entry is 44 px, its detail under its title.
   final bool side;
@@ -236,6 +241,8 @@ class _SimpleMessagePillsState extends ConsumerState<SimpleMessagePills> {
             side: widget.side,
             message: m,
             time: _timeOf(m),
+            viewHeight:
+                widget.viewHeight - (widget.onFold == null ? 0 : 44 + AraSpace.s8),
             more: inline && m == shown.first ? more : null,
             onMore: toggle,
             onOpen: m.origin == null || widget.onOpen == null
@@ -607,6 +614,7 @@ class _Pill extends ConsumerWidget {
     this.inCard = false,
     this.side = false,
     this.wordsHeight,
+    this.viewHeight = double.infinity,
   });
 
   final SimpleMessage message;
@@ -614,6 +622,9 @@ class _Pill extends ConsumerWidget {
   /// Across the window ([StandardWaitingMessages]): always one row, with its
   /// button in sight, for higher words than this scroll.
   final double? wordsHeight;
+
+  /// [SimpleMessagePills.viewHeight], less what is under it.
+  final double viewHeight;
 
   /// The time it has left; null when it stays.
   final MessageTime? time;
@@ -663,6 +674,31 @@ class _Pill extends ConsumerWidget {
             m.actions.length > 1 ||
             stopFailed);
     final actionBelow = stacked && m.actions.isNotEmpty;
+    // Its words scroll over its one button. Never lower than that button, on
+    // three lines, and a line of words.
+    final keepsButton =
+        question && m.actions.length == 1 && viewHeight.isFinite;
+    Widget words(Widget child) => keepsButton
+        ? Flexible(
+            // At their end a drag moves the messages on.
+            child: NotificationListener<OverscrollNotification>(
+              onNotification: (drag) {
+                final all = Scrollable.maybeOf(context)?.position;
+                all?.jumpTo(
+                  (all.pixels + drag.overscroll).clamp(
+                    all.minScrollExtent,
+                    all.maxScrollExtent,
+                  ),
+                );
+                return true;
+              },
+              child: SingleChildScrollView(
+                physics: const ClampingScrollPhysics(),
+                child: child,
+              ),
+            ),
+          )
+        : child;
     // A warning's first line grows with the text size; its dot and × follow.
     final line = TextPainter(
       text: TextSpan(
@@ -688,7 +724,12 @@ class _Pill extends ConsumerWidget {
         inCard,
         Container(
         key: Key('simple-message-${m.id}'),
-        constraints: BoxConstraints(minHeight: side ? 42 : kSimpleMessageHeight),
+        constraints: BoxConstraints(
+          minHeight: side ? 42 : kSimpleMessageHeight,
+          maxHeight: keepsButton
+              ? math.max(viewHeight, MediaQuery.textScalerOf(context).scale(110))
+              : double.infinity,
+        ),
         padding: EdgeInsets.only(left: side ? 12 : 14, right: side ? 0 : 4),
         decoration: inCard
             ? (warning
@@ -718,7 +759,7 @@ class _Pill extends ConsumerWidget {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Padding(
+                      words(Padding(
                     // A warning's first line sits level with its ×.
                     padding: row
                         ? const EdgeInsets.symmetric(vertical: 2)
@@ -767,7 +808,7 @@ class _Pill extends ConsumerWidget {
                       // was cut at two lines (user, 2026-11-04).
                       style: kSimpleText,
                     ),
-                  ),
+                  )),
                       if (question && actionBelow)
                         Padding(
                           padding: const EdgeInsets.only(right: 10, bottom: 10),

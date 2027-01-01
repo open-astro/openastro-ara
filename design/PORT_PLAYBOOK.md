@@ -4511,7 +4511,7 @@ Step 0, before the `safety.emergency_stop` event and every rung (#2066): the sto
 
 ### 35.5 Audible alarm asset
 
-Bundle small audio in WILMA app: `assets/audio/safety_alarm.wav` (~30s loop, ~50 KB), plus 3-4 alternative tones. Use `audioplayers` Flutter plugin. Volume forced to max during alert. Vibration on mobile via `vibration` plugin.
+Bundle small audio in WILMA app: `assets/audio/safety_alarm.wav` (~30s loop, ~50 KB), plus 3-4 alternative tones. Use `audioplayers` Flutter plugin. The player's own volume is at the maximum, but the app does not change the system volume: the alarm plays at the volume of the device, and the person turns it up before sleep. It rings for unsafe conditions, an emergency stop, a mount that stops tracking in a plan and a flip that is not confirmed, and only while the app is open, with the screen on (phone, tablet) or the computer awake. A phone also vibrates. The help, the bedtime check and the user guide state these limits (#2467).
 
 An Emergency Stop from another device rings until Silence; `safety.safe` ends the weather's alarm alone. One that the rig sends again after a reconnect does not ring: the client raises the Prompt `emergencyStopMissed`, a message with its time (#2467).
 
@@ -6790,6 +6790,8 @@ In-app notifications only — no push, no email, no webhooks in the initial rele
 | **critical** | sticky toast until tapped | one chime | short pulse | yes | +1 | tap to acknowledge |
 | **urgent** | full-screen modal | looping alarm (per §35.5) | continuous | yes | +1 | explicit user action required (e.g., [Emergency Abort] or [Acknowledge]) |
 
+As built there is no `urgent` severity, and no severity starts a sound: the levels are info, warning, error and critical. The alarm of §35.5 rings for its own causes (#2467).
+
 Quiet hours suppress info + warning (queue silently). Critical + urgent ALWAYS deliver regardless (safety + equipment failure can't wait).
 
 ### 46.3 Event catalog
@@ -6962,7 +6964,7 @@ Settings → Notifications panel in WILMA:
   - info: suppressed (still goes to feed; no toast/audio)
   - warning: suppressed (still goes to feed; no toast/audio)
   - critical: delivered with reduced volume audio (50%)
-  - urgent: delivered at full volume
+  - urgent: delivered at the volume of the device (as built: no such level, see §46.2)
 
 **Defaults pre-filled** by the §37 wizard's notification screen (or implicitly with sensible defaults if user skips):
 
@@ -8830,7 +8832,7 @@ When any of Layers 1-3 trigger a failure, the mount goes to a known-safe state i
 - Cooler stays running (user may want to resume if conditions allow)
 - Guider stopped (PHD2 corrections on a mis-aimed scope can drift further)
 - Sequence marked paused; in-flight target's frames preserved
-- Urgent notification fires — bundled looping alarm audio plays on any connected WILMA device, per §35.5
+- A critical notification fires. It starts no alarm tone: the tone rings only for the causes in §35.5
 - Exception (#2067): when the mount is stopped at any moment of the flip, from its notice and the wait for the meridian to the last settle (Stop Mount, Emergency Stop, the park of a reaction), the flip ends and Ara sends the mount nothing more, with flip safety on or off: no slew, no park, no tracking change, no autofocus, no guiding (a start of guiding that is under way is stopped). The run pauses with the urgent notification. After a person's stop no §58.12 countdown starts, because its end parks the mount; after a stop that Ara's own reaction sent, it does. The watchdog's own stop (Layer 2) is not such a stop: the safe rest follows it
 
 **Clearance limit (#1589)**
@@ -8850,15 +8852,17 @@ Profile gains an `unattended_hours` range (default: from astronomical dusk to as
 - `warning` → `critical`
 - `critical` → `urgent`
 
-Same events, louder consequences, only when the user is presumed asleep. User adjusts the hours in profile if their schedule differs (e.g., a remote-observatory user with the observatory on a different timezone).
+As built: warning → error → critical. A critical message goes out through Pushover with high priority and starts no alarm tone (#2467).
+
+Same events, graver severity, only when the user is presumed asleep. User adjusts the hours in profile if their schedule differs (e.g., a remote-observatory user with the observatory on a different timezone).
 
 ### 58.11 Connecting to "how the user hears about it"
 
 the initial release's "no push notifications" limitation (§46.9) means the practical answer for the sleeping user is:
 
-**Keep a desktop or tablet running WILMA on a device that is audibly near where you sleep.** The bundled safety alarm (§35.5) loops at max volume on urgent notifications until acknowledged. A Mac in the bedroom, an iPad on the nightstand, or a Linux laptop downstairs — anything that can play audio and has WILMA running.
+**Keep a desktop or tablet running WILMA on a device that is audibly near where you sleep, with its volume up.** The bundled safety alarm (§35.5) loops at the volume of the device until it is silenced or conditions clear. The app stays open, with the screen on (phone, tablet) or the computer awake. A Mac in the bedroom, an iPad on the nightstand, or a Linux laptop downstairs — anything that can play audio and has WILMA running.
 
-docs/DEPLOY.md adds explicit guidance: *"For unattended overnight sessions, keep at least one WILMA device running with audio enabled near where you sleep. The urgent-alarm pattern is your wake-up signal."*
+docs/USER_GUIDE.md says so under "What the alarm needs to wake you".
 
 True push notifications (FCM/APNs to phone lock screen even with WILMA closed) are committed on the `P1`–`P5` issue backlog per §46.9.
 
@@ -8890,7 +8894,7 @@ If the whole wait elapses unattended, **graceful shutdown executes**.
 4. **Disconnect filter wheel / focuser / rotator / flat panel** (~5 s each)
 5. **Disconnect camera** — *after* warmup completes. Important: don't disconnect mid-warmup; that strands the cooler at a cold setting and the sensor warms violently when power drops. Camera disconnect waits for ramp completion or a hard 30-min cap, whichever comes first.
 6. **Mark session `ended_at`** in DB with reason `unattended_shutdown_after_failure`
-7. **Stop the urgent alarm** — situation is now stable; no more siren
+7. **No alarm to stop** — the failure started no alarm tone (§58.9); an alarm that rings for a cause of §35.5 goes on until it is silenced or conditions clear
 
 What stays running:
 - The ARA server itself (so user can reconnect, review logs, see what happened)
@@ -8928,7 +8932,7 @@ When user reconnects to ARA the next morning, the first-screen-after-server-hand
 │  plate-solve after flip could not converge (3/3       │
 │  retries failed).                                     │
 │                                                       │
-│  Sequence paused, urgent alarm fired for 10 min       │
+│  Sequence paused, critical notification sent, 10 min  │
 │  with no response → equipment shut down gracefully    │
 │  at 03:24.                                            │
 │                                                       │
@@ -8960,14 +8964,15 @@ Planned meridian flips tonight:
   • 04:33 — NGC 6188 (alt 12° at flip — below the soft warning, above the hard floor)
 
 Unattended hours: 23:00 — 06:30
-Alarm device: macbook-bedroom.local (alarm sound on)
+Alarm device: macbook-bedroom.local (alarm sound on). Keep the app open on it, with the volume up.
+A phone or tablet must keep the screen on; a computer must stay awake.
 
   [ All good — let me go to bed ]   [ Adjust ]
 ```
 
-Grading: the mount and camera must be connected (a failure otherwise); other selected devices that are not connected and unresolved faults are warnings; storage uses the profile's own warn/critical thresholds; the cooler is "at target" within 1 °C of its setpoint; a parked mount fails, an untracking one warns; the flip forecast is the active target's crossing of the flip point (meridian + `MinutesAfterMeridian`) graded against the site's soft warning and hard floor. Anything the daemon cannot read grades *unknown*, never a silent ok. "All good" is vetoed only by a failure or a flip below the hard floor; warnings are the user's call at Adjust. Both buttons answer the night.
+Grading: the mount and camera must be connected (a failure otherwise); other selected devices that are not connected and unresolved faults are warnings; storage uses the profile's own warn/critical thresholds; the cooler is "at target" within 1 °C of its setpoint; a parked mount fails, an untracking one warns; the flip forecast is the active target's crossing of the flip point (meridian + `MinutesAfterMeridian`) graded against the site's soft warning and hard floor. Anything the daemon cannot read grades *unknown*, never a silent ok. The daemon's `all_good` field is false only for a failure or a flip below the hard floor. The app is stricter. An alarm that cannot ring (its sound off, or no device) is a warning too. With a warning or a failure no button, line or mark calls the night good: the first button then reads "I know — let me go to bed", and the Checklist step gets no check mark when it is answered (#2467). Both buttons answer the night.
 
-Deferred (the card says so where it matters): a real test solve (the solver and star database are checked for presence only), a slew-rate check (Alpaca has no slew-duration estimate; the §58.9 watchdog uses the profile's expected flip seconds), forecasts for the sequence's non-active targets (only the live target's coordinates are readable; the card counts the rest), and verifying the alarm device is audible (the card names the connected client and whether its alarm sound is on).
+Deferred (the card says so where it matters): a real test solve (the solver and star database are checked for presence only), a slew-rate check (Alpaca has no slew-duration estimate; the §58.9 watchdog uses the profile's expected flip seconds), forecasts for the sequence's non-active targets (only the live target's coordinates are readable; the card counts the rest), and verifying the alarm device is audible (the card names the connected client and whether "Play a sound for safety alerts" (`notifications.sound_alert`) is on).
 
 ### 58.15 WebSocket events
 

@@ -2585,7 +2585,7 @@
   "@shellBedtimeTitle": {
     "description": "Simple Mode message pill: the once-a-night pre-sleep checklist"
   },
-  "shellBedtimeAllGood": "Everything is ready for the night.",
+  "shellBedtimeAllGood": "Ready for the night.",
   "@shellBedtimeAllGood": {
     "description": "Pre-sleep pill when nothing needs a look"
   },
@@ -9474,11 +9474,11 @@
   "@companionTimeOfferNoGps": {
     "description": "Companion Mode result pill title: no location permission or fix on the phone; the detail says why"
   },
-  "safetyAlarmPhoneNote": "This phone sounds and vibrates until you silence the alarm.",
+  "safetyAlarmPhoneNote": "This phone sounds and vibrates. Keep the app open, the screen on and the volume up.",
   "@safetyAlarmPhoneNote": {
     "description": "Safety alarm on a phone: says the alarm uses sound and vibration"
   },
-  "safetyAlarmPhoneNoteSilent": "This phone vibrates until you silence the alarm.",
+  "safetyAlarmPhoneNoteSilent": "This phone vibrates. Keep the app open and the screen on.",
   "@safetyAlarmPhoneNoteSilent": {
     "description": "In place of safetyAlarmPhoneNote when the sound failed; alarmSoundFailed stands above it"
   },
@@ -13564,10 +13564,16 @@
   "@preSleepHoursSun": {"description": "Pre-flight check: no hours set, so they follow the sun"},
   "preSleepAlarmNone": "Alarm device: no client connected",
   "@preSleepAlarmNone": {"description": "Pre-flight check: the phone or computer that will sound the alarm; none is connected"},
-  "preSleepAlarmOn": "Alarm device: {device} (alarm sound on)",
-  "@preSleepAlarmOn": {"description": "Pre-flight check: the phone or computer that will sound the alarm", "placeholders": {"device": {"type": "String"}}},
-  "preSleepAlarmOff": "Alarm device: {device} — alarm sound is OFF",
+  "preSleepAlarmOn": "Alarm device: {device} (alarm sound on). Keep the app open on it, with the volume up. A phone or tablet must keep the screen on; a computer must stay awake.",
+  "@preSleepAlarmOn": {"description": "Pre-flight check: the phone or computer that will sound the alarm, and what it needs. The rig knows its name only, so both kinds are named", "placeholders": {"device": {"type": "String"}}},
+  "preSleepAlarmOff": "Alarm device: {device} — alarm sound is OFF. Turn it on in Settings → Your night → Notifications.",
   "@preSleepAlarmOff": {"description": "Pre-flight check: the phone or computer that would sound the alarm, with its sound off", "placeholders": {"device": {"type": "String"}}},
+  "preSleepAlarmOffSimple": "Alarm device: {device} — alarm sound is OFF. Turn it on in All settings › Notifications.",
+  "@preSleepAlarmOffSimple": {"description": "preSleepAlarmOff in Simple Mode: 'All settings' is settingsAll", "placeholders": {"device": {"type": "String"}}},
+  "bedtimeAlarmOn": "Alarm: {device}. App open, screen on, volume up.",
+  "@bedtimeAlarmOn": {"description": "Simple Mode's bedtime pill: preSleepAlarmOn, short. Short, because the message scrolls on a small phone", "placeholders": {"device": {"type": "String"}}},
+  "bedtimeAlarmOff": "Alarm sound is OFF. Turn it on in All settings › Notifications.",
+  "@bedtimeAlarmOff": {"description": "Simple Mode's bedtime pill: preSleepAlarmOff, short"},
   "preSleepCheckedAt": "Checked at {time}. The solver is checked for presence, not test-solved; the slew rate is not verified.",
   "@preSleepCheckedAt": {"description": "Pre-flight check: when it was made and what it does not cover", "placeholders": {"time": {"type": "String"}}},
   "preSleepAdjust": "Adjust",

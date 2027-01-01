@@ -62,6 +62,13 @@ class PreflightFlip {
       standing: json['standing'] is String ? json['standing'] as String : 'ok',
     );
   }
+
+  String line(AppLocalizations l) => l.preSleepFlip(
+    preflightTime(atUtc),
+    target,
+    altitudeDeg.round(),
+    standing,
+  );
 }
 
 class PreflightChecklist {
@@ -126,9 +133,15 @@ class PreflightChecklist {
   bool get hasFailure =>
       items.any((i) => i.status == 'fail') ||
       flips.any((f) => f.standing == 'below_floor');
+
+  /// An alarm that cannot ring is one too: nothing would wake the person.
   bool get hasWarning =>
+      !alarmRings ||
       items.any((i) => i.status == 'warn' || i.status == 'unknown') ||
       flips.any((f) => f.standing == 'soft_warning');
+
+  /// Nothing to look at before bed. No other night may be called good.
+  bool get ready => allGood && !hasFailure && !hasWarning;
 
   /// The unattended line as the card prints it.
   String unattendedLine(AppLocalizations l) =>
@@ -138,12 +151,30 @@ class PreflightChecklist {
       ? l.preSleepHours(unattendedWindowStart!, unattendedWindowEnd!)
       : l.preSleepHoursSun;
 
+  /// A device is there to sound the alarm, with its sound on.
+  bool get alarmRings => alarmDevice != null && alarmSoundEnabled;
+
+  /// [alarmLine] in the words of Simple Mode's pill.
+  String shortAlarmLine(AppLocalizations l) => switch (alarmDevice) {
+    null => l.preSleepAlarmNone,
+    final device when alarmSoundEnabled => l.bedtimeAlarmOn(device),
+    _ => l.bedtimeAlarmOff,
+  };
+
   /// The alarm line: the controlling client is the device that sounds it.
-  String alarmLine(AppLocalizations l) => switch (alarmDevice) {
+  /// [simple]: with Simple Mode's way to the switch.
+  String alarmLine(AppLocalizations l, {bool simple = false}) => switch (alarmDevice) {
     null => l.preSleepAlarmNone,
     final device when alarmSoundEnabled => l.preSleepAlarmOn(device),
+    final device when simple => l.preSleepAlarmOffSimple(device),
     final device => l.preSleepAlarmOff(device),
   };
+}
+
+/// A time as the check shows it: the device's clock, HH:mm.
+String preflightTime(DateTime utc) {
+  final t = utc.toLocal();
+  return '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 }
 
 /// The night a local wall-clock instant belongs to, as `yyyy-mm-dd` of the

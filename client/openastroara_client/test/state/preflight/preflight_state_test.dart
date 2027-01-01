@@ -11,9 +11,12 @@ import 'package:openastroara/state/preflight/preflight_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/settings/loaded_section.dart';
+import 'package:openastroara/state/settings/notifications_settings_state.dart';
 import 'package:openastroara/state/settings/site_settings_state.dart';
 import 'package:openastroara/state/setup/setup_readiness.dart';
 import 'package:openastroara/state/sky_atlas/tonight_sky_state.dart';
+import '../../support/fake_section_rig.dart';
+import '../../support/section_load.dart';
 import '../../support/settings_values.dart';
 
 class _List extends SequenceListNotifier {
@@ -103,6 +106,8 @@ void main() {
           detail: '',
         ),
       ],
+      alarmDevice: 'phone',
+      alarmSoundEnabled: true,
       allGood: !fail,
     );
     expect(preSleepStepState(AsyncData(c(true)), true), SetupStepState.problem);
@@ -278,6 +283,50 @@ void main() {
       same(answer),
     );
     expect(api.calls, 2);
+  });
+
+  test('the checklist is read again once the alarm sound is saved, not before (#2467)', () async {
+    final api = _Api(
+      PreflightChecklist(
+        generatedUtc: DateTime.utc(2026),
+        items: const [],
+        allGood: true,
+      ),
+    );
+    final c = ProviderContainer(
+      overrides: [
+        activeServerProvider.overrideWithValue(
+          AraServer(hostname: 'h', port: 1),
+        ),
+        preflightApiFactoryProvider.overrideWithValue((_) => api),
+      ],
+    );
+    addTearDown(c.dispose);
+    Future<void> rigSays(bool sound) async {
+      await loadSection(c, notificationsSettingsProvider, 'notifications', {
+        ...rigDefaults['notifications']!,
+        'sound_alert': sound,
+      });
+      await pumpEventQueue();
+    }
+
+    c.listen(preflightChecklistProvider, (_, _) {});
+    await pumpEventQueue();
+    await rigSays(false);
+    expect(api.calls, 1, reason: 'the checklist says off too');
+    c.read(notificationsSettingsProvider.notifier).setSoundAlert(true);
+    await pumpEventQueue();
+    expect(api.calls, 1, reason: 'not saved yet: the rig still says off');
+    await rigSays(true);
+    expect(api.calls, 2);
+
+    // Switched before this app had read the switch at all.
+    c.read(notificationsSettingsProvider.notifier).reset();
+    c.invalidate(preflightChecklistProvider);
+    await pumpEventQueue();
+    expect(api.calls, 3);
+    await rigSays(true);
+    expect(api.calls, 4);
   });
 
   test('#1138 no active server → null without touching the API', () async {

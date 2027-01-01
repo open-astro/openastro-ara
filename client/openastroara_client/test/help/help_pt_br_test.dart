@@ -20,7 +20,7 @@ const _stillEnglish = {
   'session.storage.': 13,
   'session.filenames.': 12,
   'session.calibration.': 12,
-  'session.notifications.': 6,
+  'session.notifications.': 4,
   'img.platesolve.': 10,
   'imaging.defaults.': 8,
   'img.unguided.': 8,
@@ -582,7 +582,7 @@ const _named = <String, List<String>>{
     'rotateDone', //
     'rotateHintApproved', 'rotateHintNotQuite',
   ],
-  'setup.presleep': ['preSleepBed', 'preSleepAdjust', 'preSleepRefresh'],
+  'setup.presleep': ['preSleepBed', 'preSleepBedAnyway', 'preSleepAdjust', 'preSleepRefresh'],
   'profile.rig.rotator_limits': ['rotatorReverseDirection'],
   'timesync.client_gps.enabled': ['wizardBasicsFillGps'],
   'safety.site.permanent_pier': ['shellModePreflight', 'shellSimpleMode'],

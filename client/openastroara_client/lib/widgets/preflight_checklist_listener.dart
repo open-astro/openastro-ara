@@ -43,6 +43,9 @@ class _PreflightChecklistListenerState
 
   /// Simple Mode's pill, while it is not answered: one at a time.
   int? _pillUp;
+
+  /// Rewords the pill when the checklist is read again meanwhile.
+  ProviderSubscription<Object?>? _rereads;
   late final SimpleMessagesNotifier _messages;
 
   @override
@@ -120,24 +123,42 @@ class _PreflightChecklistListenerState
     }
   }
 
-  /// What needs a look (or that nothing does), and the one answer.
-  void _pill(PreflightChecklist checklist) {
+  /// What needs a look (or that nothing does) and what will ring. An alarm
+  /// that cannot ring comes first: a long message scrolls.
+  String _pillWords(PreflightChecklist checklist) {
     final l10n = context.l10n;
-    final needs = [
+    final alarm = checklist.shortAlarmLine(l10n);
+    return [
+      if (checklist.ready) l10n.shellBedtimeAllGood,
+      if (!checklist.alarmRings) alarm,
       for (final i in checklist.items)
         if (i.status != 'ok') '${i.title}: ${i.detail}',
-    ];
+      for (final f in checklist.flips)
+        if (f.standing != 'ok') f.line(l10n),
+      if (checklist.alarmRings) alarm,
+    ].join('\n');
+  }
+
+  void _pill(PreflightChecklist checklist) {
+    final l10n = context.l10n;
     final prompt = ref.read(preflightPromptProvider.notifier);
     _pillUp = _messages.show(
       SimpleMessageKind.question,
       l10n.shellBedtimeTitle,
-      detail: needs.isEmpty ? l10n.shellBedtimeAllGood : needs.join('\n'),
+      detail: _pillWords(checklist),
       actions: [
         SimpleMessageAction(l10n.shellBedtimeAnswer, () {
           _pillUp = null;
+          _rereads?.close();
           unawaited(prompt.acknowledgeTonight());
         }),
       ],
     );
+    _rereads?.close();
+    _rereads = ref.listenManual(preflightChecklistProvider, (_, next) {
+      if ((_pillUp, next) case (final id?, AsyncData(:final value?))) {
+        _messages.reword(id, _pillWords(value));
+      }
+    });
   }
 }

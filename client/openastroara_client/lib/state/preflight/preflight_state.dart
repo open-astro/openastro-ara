@@ -11,6 +11,7 @@ import '../client_settings_state.dart';
 import '../prefs_sync.dart';
 import '../saved_server_state.dart';
 import '../sequencer/sequence_list_state.dart';
+import '../settings/notifications_settings_state.dart';
 import '../settings/site_settings_state.dart';
 import '../setup/setup_readiness.dart';
 import '../sky_atlas/tonight_sky_state.dart' show skyClockProvider;
@@ -38,6 +39,15 @@ class PreflightChecklistNotifier extends AsyncNotifier<PreflightChecklist?> {
   Future<PreflightChecklist?> build() async {
     final server = ref.watch(activeServerProvider);
     if (server == null) return null;
+    // The alarm sound saved anew, here or on another device: read it again.
+    ref.listen(notificationsSettingsProvider, (_, _) {
+      final saved = ref
+          .read(notificationsSettingsProvider.notifier)
+          .saved
+          ?.soundAlert;
+      final read = state.value?.alarmSoundEnabled;
+      if (saved != null && read != null && saved != read) ref.invalidateSelf();
+    });
     final api = ref.read(preflightApiFactoryProvider)(server);
     try {
       return await api.fetchToday();
@@ -177,8 +187,8 @@ bool anySequenceLive(List<SequenceListItem>? runs) =>
 
 /// Setup → Before you sleep readiness glyph. Pure — unit-tested.
 /// problem = a failing item or a flip below the floor; done = answered tonight
-/// with nothing failing (a warning is the user's informed call at Adjust);
-/// pending otherwise (not read yet, no daemon, or not answered).
+/// with nothing to look at; pending otherwise (not read yet, no daemon, not
+/// answered, or answered with a warning: the check mark would call it good).
 SetupStepState preSleepStepState(
   AsyncValue<PreflightChecklist?> checklist,
   bool acknowledgedTonight,
@@ -186,7 +196,9 @@ SetupStepState preSleepStepState(
   final c = checklist.asData?.value;
   if (c == null) return SetupStepState.pending;
   if (c.hasFailure) return SetupStepState.problem;
-  return acknowledgedTonight ? SetupStepState.done : SetupStepState.pending;
+  return acknowledgedTonight && c.ready
+      ? SetupStepState.done
+      : SetupStepState.pending;
 }
 
 final setupPreSleepStateProvider = Provider<SetupStepState>((ref) {
