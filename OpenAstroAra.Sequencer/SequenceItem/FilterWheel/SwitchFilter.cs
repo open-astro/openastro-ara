@@ -63,7 +63,7 @@ namespace OpenAstroAra.Sequencer.SequenceItem.FilterWheel {
         private readonly IEquipmentConnections connections;
 
         /// <summary>The wait for a lost wheel. It goes on until the filter has changed, the run is paused or the step is reset: a wheel
-        /// that is lost at each change does not start it again.</summary>
+        /// that is lost at each change does not start it again. The setter is a test seam.</summary>
         public LostDeviceWait LostWheel { get; set; } = new();
         private int pausesSeen;
 
