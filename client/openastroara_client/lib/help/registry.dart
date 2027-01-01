@@ -58,8 +58,9 @@ const Map<String, Help> helpRegistry = {
     body:
         'When Ara reports UNSAFE (safety monitor, weather threshold, or an '
         'emergency stop), the app pops the safety modal immediately but waits this many '
-        'seconds before the tone starts looping at full volume — if you are at the screen '
-        'you can silence it before it ever rings; if you are asleep, it rings. The server '
+        'seconds before the tone starts looping — if you are at the screen you can silence '
+        'it before it ever rings. The tone plays at the volume of this device, which Ara does '
+        'not change: turn it up before you sleep, and keep the app open. The server '
         'fires the event BEFORE its reaction runs, so the alarm and the park happen in '
         'parallel. Weather that is safe again ends its alarm by '
         'itself; an emergency stop rings until you press Silence.',
@@ -73,8 +74,9 @@ const Map<String, Help> helpRegistry = {
         'The bundled tone the safety alarm loops until silenced: a two-tone siren '
         '(default, hardest to sleep through), urgent triple beeps, or a gentler rising '
         'chime. Device-local — the desktop in your bedroom and the one in the observatory '
-        'can each pick their own. Volume is forced to maximum while the alarm rings; a '
-        'muted safety alarm defeats its purpose.',
+        'can each pick their own. It plays at the volume of this device, which Ara does not '
+        'change: turn it up before you sleep, and keep the app open. A phone or tablet must '
+        'also keep the screen on; a computer must stay awake.',
     relatedSettings: ['session.notifications.alarm_delay'],
     keywords: ['alarm', 'tone', 'siren', 'beeps', 'chime'],
   ),
@@ -2666,9 +2668,15 @@ const Map<String, Help> helpRegistry = {
         'sequence. Below that: when the active target crosses the flip point tonight and how high it will be, '
         'graded against the site\'s soft warning and hard floor (a flip below the hard floor will be refused by '
         'the flight check), the unattended hours (your explicit window or astronomical darkness), and the device '
-        'that will sound the alarm — the connected client — with whether its alarm sound is on.\n\n'
-        'After dark, with a sequence running, Ara shows this once per night; "All good" or "Adjust" answers it '
-        'on this device, and it stays here with Refresh. Failures veto "all good"; warnings are your call.',
+        'that will sound the alarm — the connected client — with whether its alarm sound is on. Keep the app '
+        'open on that device, with the volume up, which Ara does not check. A phone or tablet must keep the '
+        'screen on; a computer must stay awake. If that device is the Linux computer you read this on, Ara also '
+        'checks, without a sound, that it can play one. It cannot check that of another device.\n\n'
+        'After dark, with a sequence running, Ara shows this once per night. "All good — let me go to bed" '
+        'or "Adjust" answers it on this device, and it stays here with Refresh. With a failure, a '
+        'warning, an item that Ara could not read or an alarm that cannot ring, Ara does not call the night good: '
+        'the button then says "I know — let me go to bed". You can still go on. Simple Mode\'s message has only '
+        'the button "Got it — let me go to bed".',
     relatedSettings: ['safety.policies.unattended_window_start', 'session.notifications.alarm_tone'],
   ),
 };

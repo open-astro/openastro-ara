@@ -26,10 +26,15 @@ class _Prompt extends PreflightPromptNotifier {
 
 class _Checklist extends PreflightChecklistNotifier {
   _Checklist(this._value);
-  final PreflightChecklist? _value;
+  PreflightChecklist? _value;
   int refreshes = 0;
   @override
   Future<PreflightChecklist?> build() async => _value;
+  void now(PreflightChecklist value) {
+    _value = value;
+    ref.invalidateSelf();
+  }
+
   @override
   Future<PreflightChecklist?> refresh() async {
     refreshes++;
@@ -47,6 +52,8 @@ final _ok = PreflightChecklist(
       detail: 'Tracking.',
     ),
   ],
+  alarmDevice: 'phone',
+  alarmSoundEnabled: true,
   allGood: true,
 );
 
@@ -110,12 +117,90 @@ void main() {
     final m = container.read(simpleMessagesProvider).single;
     expect(m.kind, SimpleMessageKind.question);
     expect(m.title, 'Before you sleep');
-    expect(m.detail, 'Disk space: Room for 40 frames.', reason: 'only what needs a look');
+    expect(m.detail, 'Alarm device: no client connected\nDisk space: Room for 40 frames.',
+        reason: 'only what needs a look, and what will ring');
     expect(m.actions.map((a) => a.label), ['Got it — let me go to bed']);
     m.actions.single.onPressed();
     await tester.pump();
     expect(p.acked, 1);
     expect(container.read(selectedTabIndexProvider), isNot(kSetupTabIndex));
+  });
+
+  testWidgets('the Simple Mode pill names the device that rings and what it needs', (
+    tester,
+  ) async {
+    final (container, _, _) = await pump(
+      tester,
+      prompt: true,
+      quiet: true,
+      checklist: PreflightChecklist(
+        generatedUtc: DateTime.utc(2026, 7, 19, 5),
+        items: const [],
+        alarmDevice: 'phone',
+        alarmSoundEnabled: true,
+        allGood: true,
+      ),
+    );
+    expect(
+      container.read(simpleMessagesProvider).single.detail,
+      'Ready for the night.\n'
+      'Alarm: phone. App open, screen on, volume up.',
+    );
+  });
+
+  testWidgets('the Simple Mode pill does not call a night with its alarm off ready', (
+    tester,
+  ) async {
+    final (container, _, _) = await pump(
+      tester,
+      prompt: true,
+      quiet: true,
+      checklist: PreflightChecklist(
+        generatedUtc: DateTime.utc(2026, 7, 19, 5),
+        items: const [],
+        alarmDevice: 'phone',
+        allGood: true,
+      ),
+    );
+    expect(
+      container.read(simpleMessagesProvider).single.detail,
+      'Alarm sound is OFF. Turn it on in All settings › Notifications.',
+    );
+  });
+
+  testWidgets('the Simple Mode pill follows what the rig says while it waits', (
+    tester,
+  ) async {
+    PreflightChecklist night(bool sound) => PreflightChecklist(
+      generatedUtc: DateTime.utc(2026, 7, 19, 5),
+      items: const [],
+      alarmDevice: 'phone',
+      alarmSoundEnabled: sound,
+      allGood: true,
+    );
+    final (container, p, c) = await pump(
+      tester,
+      prompt: true,
+      quiet: true,
+      checklist: night(false),
+    );
+    final asked = container.read(simpleMessagesProvider).single;
+    expect(asked.detail, contains('OFF'));
+    c.now(night(true));
+    await tester.pump();
+    await tester.pump();
+    final now = container.read(simpleMessagesProvider).single;
+    expect(now.detail, startsWith('Ready for the night.'));
+    expect(now.id, asked.id, reason: 'the same question, not a new one');
+    container
+        .read(simpleMessagesProvider.notifier)
+        .answer(now, now.actions.single);
+    await tester.pump();
+    expect(p.acked, 1);
+    c.now(night(false));
+    await tester.pump();
+    await tester.pump();
+    expect(container.read(simpleMessagesProvider), isEmpty);
   });
 
   testWidgets("the Simple Mode pill's answer still answers after its listener has gone (a switch to the full UI)",

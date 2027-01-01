@@ -1192,6 +1192,25 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
         'O pedido não diz nada sobre você nem sobre o seu setup. Sem internet, o app não diz nada e funciona como '
         'sempre. Este ajuste fica neste aparelho.',
   ),
+  'session.notifications.alarm_delay': const HelpWords(
+    title: 'Espera do alarme de segurança',
+    body:
+        'Quando o Ara informa condições inseguras (monitor de segurança, limite de clima ou parada de emergência), '
+        'o app mostra o alarme na tela na hora, mas espera estes segundos antes de começar a tocar repetidamente. Se '
+        'você está diante da tela, pode silenciar o alarme antes que ele toque. Ele toca no volume deste aparelho, '
+        'que o Ara não muda: aumente-o antes de dormir e deixe o app aberto. O servidor avisa ANTES de reagir, '
+        'então o alarme e o estacionamento acontecem ao mesmo tempo. Quando as condições voltam a ser seguras, o '
+        'alarme do clima para sozinho; uma parada de emergência toca até você silenciar o alarme.',
+  ),
+  'session.notifications.alarm_tone': const HelpWords(
+    title: 'Toque do alarme de segurança',
+    body:
+        'O toque que o alarme de segurança repete até ser silenciado: uma sirene de dois tons (padrão, a mais '
+        'difícil de não ouvir dormindo), bipes triplos urgentes ou um carrilhão crescente, mais suave. Vale só para '
+        'este aparelho: o computador do quarto e o do observatório podem ter cada um o seu. Ele toca no volume '
+        'deste aparelho, que o Ara não muda: aumente-o antes de dormir e deixe o app aberto. Um celular ou tablet '
+        'também precisa ficar com a tela ligada; um computador não pode suspender.',
+  ),
   'setup.presleep': HelpWords(
     title: w.preSleepTitle,
     body:
@@ -1202,9 +1221,14 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
         'estacionada, e a sequência em execução. Abaixo disso: a que horas o alvo atual passa esta noite pelo ponto '
         'da virada e a que altura, comparado com o nível de aviso e o limite mínimo do local (uma virada abaixo do '
         'limite mínimo será recusada), as horas sem supervisão (a sua janela ou a escuridão astronômica) e o '
-        'aparelho que vai tocar o alarme, que é o conectado, com o som do alarme ligado ou não.\n\n'
+        'aparelho que vai tocar o alarme, que é o conectado, com o som do alarme ligado ou não. Deixe o app aberto '
+        'nesse aparelho, com o volume alto, que o Ara não confere. Um celular ou tablet precisa ficar com a tela '
+        'ligada; um computador não pode suspender. Se esse aparelho é o computador Linux em que você lê isto, o Ara '
+        'também confere, sem tocar nada, se ele consegue tocar um som. De outro aparelho, ele não consegue conferir.\n\n'
         'Depois de escurecer, com uma sequência em execução, o Ara mostra isto uma vez por noite; '
         '"${w.preSleepBed}" ou "${w.preSleepAdjust}" responde neste aparelho, e a lista continua aqui, com '
-        '${w.preSleepRefresh}. Falhas impedem o "tudo certo"; os avisos ficam a seu critério.',
+        '${w.preSleepRefresh}. Com uma falha, um aviso, um item que o Ara não conseguiu ler ou um alarme '
+        'que não pode tocar, o Ara não diz que está tudo certo: o botão passa a dizer "${w.preSleepBedAnyway}". '
+        'Você ainda pode continuar. A mensagem do ${w.shellSimpleMode} tem só o botão "${w.shellBedtimeAnswer}".',
   ),
 };

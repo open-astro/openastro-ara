@@ -6,6 +6,14 @@ import 'package:openastroara/models/preflight_checklist.dart';
 final _en = lookupAppLocalizations(const Locale('en'));
 final _pt = lookupAppLocalizations(const Locale('pt', 'BR'));
 
+/// What the device that rings needs, for the app cannot ring without it (#2467).
+const _needsEn =
+    'Keep the app open on it, with the volume up. '
+    'A phone or tablet must keep the screen on; a computer must stay awake.';
+const _needsPt =
+    'Deixe o app aberto nele, com o volume alto. '
+    'Um celular ou tablet precisa ficar com a tela ligada; um computador não pode suspender.';
+
 void main() {
   final wire = <String, dynamic>{
     'generated_utc': '2026-07-18T04:00:00Z',
@@ -70,7 +78,7 @@ void main() {
       expect(c.unattendedLine(_en), 'Unattended hours: 23:00 — 06:30');
       expect(
         c.alarmLine(_en),
-        'Alarm device: macbook-bedroom.local (alarm sound on)',
+        'Alarm device: macbook-bedroom.local (alarm sound on). $_needsEn',
       );
     },
   );
@@ -96,7 +104,7 @@ void main() {
     expect(c.unattendedLine(_en), contains('astronomical darkness'));
     expect(
       c.alarmLine(_en),
-      'Alarm device: macbook-bedroom.local — alarm sound is OFF',
+      'Alarm device: macbook-bedroom.local — alarm sound is OFF. Turn it on in Settings → Your night → Notifications.',
     );
     expect(
       PreflightChecklist.fromJson({...wire, 'alarm_device': null})!.alarmLine(_en),
@@ -114,11 +122,11 @@ void main() {
     );
     expect(
       night({}).alarmLine(_pt),
-      'Aparelho do alarme: macbook-bedroom.local (som do alarme ligado)',
+      'Aparelho do alarme: macbook-bedroom.local (som do alarme ligado). $_needsPt',
     );
     expect(
       night({'alarm_sound_enabled': false}).alarmLine(_pt),
-      'Aparelho do alarme: macbook-bedroom.local — o som do alarme está DESLIGADO',
+      'Aparelho do alarme: macbook-bedroom.local — o som do alarme está DESLIGADO. Ligue em Configurações → Your night → Notifications.',
     );
     expect(
       night({'alarm_device': null}).alarmLine(_pt),

@@ -749,7 +749,7 @@ Ara assumes you're asleep while it works:
   looks, until you close it or a later stop works. **Send again** sends the stop once more.
 - **Audible alarm**: when anything above reports UNSAFE, the app shows a red alarm over every page at
   once and, after a short silent delay (default 5 s — silence it from the screen before it ever
-  rings), loops an alarm tone at full volume until you silence it or, for the weather, conditions
+  rings), loops an alarm tone until you silence it or, for the weather, conditions
   clear. Press **Silence**, or on a keyboard Tab and then Enter; other keys do nothing, so typing
   cannot silence it. The alarm ends a move of the mount by hand. An Emergency Stop you press on this
   device raises no alarm on it; other devices still get one, and there it rings until somebody
@@ -766,8 +766,16 @@ Ara assumes you're asleep while it works:
   safe again, the alarm ends. If the rig cannot tell, an alarm that rings goes on; it cannot tell
   while a wind, humidity or dew point sensor of your station fails, and the alarm then names the
   sensor. An alarm you silenced stays silent until conditions turn unsafe anew. Pick the tone and
-  delay under **Settings → Notifications**; the master switch is the "Sound alert"
-  toggle there.
+  delay under **Settings → Notifications**; the master switch is
+  **Play a sound for safety alerts** there.
+- **What the alarm needs to wake you**: the tone plays at the volume of the device, and Ara does not
+  change that volume. Turn it up before you sleep; on Android it is the media volume, not the ring
+  volume. The app rings only while it is open. On a phone or a tablet keep the screen on too: the
+  system can stop an app behind a dark screen. Simple Mode's Monitor page keeps the screen on while it
+  shows. On a computer keep the computer awake. "Before you sleep" names the device that will ring. It
+  warns you when **Play a sound for safety alerts** is off, and then does not call the night good. A Linux
+  computer that rings also warns on its own screen when it cannot play a sound. Ara cannot check the
+  volume, nor the sound of another device.
 - **Safety monitor reactions**: with an Alpaca SafetyMonitor connected, the daemon polls it every
   10 seconds and reacts the moment it reports unsafe, per **Settings → Unattended running → When
   to stop → "On unsafe weather"**: pause the sequence + stop guiding + park + close the dome (the default),
@@ -1060,9 +1068,14 @@ Ara assumes you're asleep while it works:
   as one window over any tab, with the buttons that help (Resume, Reconnect, the settings page) and
   Emergency Stop. It goes by itself when the trouble is over. Close puts it away until the trouble
   comes back.
-- **Notifications** escalate in severity during astronomical darkness so the alarm-worthy ones
-  reach you; the §35 alarm loops on Critical until acknowledged. For Pushover, Ara needs two values: the API
-  token of an application that you create on pushover.net, and the user key from your account page there.
+- **Notifications**: at night, warnings and errors about equipment, the plan, storage and safety
+  go up one level of severity, if **Settings → Unattended running → When to stop → "Louder alerts
+  overnight"** is on. Night is astronomical darkness, or the hours you set there. With Pushover
+  set up, a critical message goes to your phone with high priority. For Pushover, Ara needs two values:
+  the API token of an application that you create on pushover.net, and the user key from your account
+  page there. A critical message does not start the alarm tone. The tone rings
+  for unsafe conditions, an emergency stop, a mount that stops tracking in a plan, and a meridian flip
+  that you have not confirmed.
 
 ### Shutting down at the end of the night
 

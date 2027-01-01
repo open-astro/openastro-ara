@@ -62,8 +62,8 @@ abstract interface class SafetyAlarmPlayer {
   void dispose();
 }
 
-/// Production player: audioplayers at forced-max volume, looping until
-/// stopped — a safety alarm that respects a muted mixer defeats its purpose.
+/// Production player: audioplayers, looping until stopped. Its own volume is at
+/// the maximum; that of the device is the person's, and the texts say so (#2467).
 class AudioplayersAlarmPlayer implements SafetyAlarmPlayer {
   /// Made for the first sound: see [alarmSoundCheck].
   AudioPlayer? _player;

@@ -236,18 +236,18 @@ class SimpleMessage {
     SimpleMessageKind.moving => false,
   };
 
-  SimpleMessage _raisedAt(int raised) => SimpleMessage(
+  SimpleMessage _with({int? raised, String? detail}) => SimpleMessage(
     id: id,
     kind: kind,
     title: title,
-    detail: detail,
+    detail: detail ?? this.detail,
     actions: actions,
     origin: origin,
     sticky: sticky,
     fromRig: fromRig,
-    urgent: true,
+    urgent: urgent || raised != null,
     bothLooks: bothLooks,
-    raised: raised,
+    raised: raised ?? this.raised,
   );
 }
 
@@ -343,11 +343,16 @@ class SimpleMessagesNotifier extends Notifier<List<SimpleMessage>> {
     final asked = state.where((m) => m.id == id).firstOrNull;
     if (asked == null) return;
     state = _movingFirst([
-      asked._raisedAt(_next++),
+      asked._with(raised: _next++),
       for (final m in state)
         if (m.id != id) m,
     ]);
   }
+
+  /// What it says has changed while it shows; it keeps its place.
+  void reword(int id, String detail) => state = [
+    for (final m in state) m.id == id ? m._with(detail: detail) : m,
+  ];
 
   /// The shell closed: drops its questions, but for those that the other look
   /// takes over.

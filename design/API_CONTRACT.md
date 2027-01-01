@@ -26,6 +26,12 @@ This file captures the *reasoning* behind each contract decision — DTO shapes,
 
 ---
 
+## 2026-12-31 — The alarm switch in the bedtime check: `alarm_sound_enabled` (#2467)
+
+`GET /api/v1/preflight/today`: `alarm_sound_enabled` is now `notifications.sound_alert` of the active profile, the one switch the app's alarm obeys (false when it cannot be read); before, it was a notification preference that no app writes. Name and type are unchanged.
+
+---
+
 ## 2026-12-15 — #1589 rig night: `meridian_flip_unconfirmed` on the run status
 
 **Endpoint(s) or area:** `GET /api/v1/sequences/{id}/state` (`SequenceRunStateDto`) and every `sequence.*` frame that carries the run status gain `meridian_flip_unconfirmed` (bool, default false).

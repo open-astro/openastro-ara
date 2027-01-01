@@ -607,7 +607,7 @@ const List<Setting> settingsRegistry = [
     id: 'safety.policies.unattended_escalation',
     tier: SettingTier.advanced,
     label: 'Louder alerts overnight',
-    description: 'During the unattended window — astronomical darkness at the site (sun below −18°) unless an explicit from/until window is set — equipment-impacting warnings are raised one severity level (warning→error, error→critical) so the bedside alarm behaviour engages earlier for a sleeping user. Escalated messages say why; outside the window severities are untouched.',
+    description: 'During the unattended window — astronomical darkness at the site (sun below −18°) unless an explicit from/until window is set — equipment-impacting warnings are raised one severity level (warning→error, error→critical). With Pushover set up, a critical one goes to your phone with high priority. A critical message does not start the alarm tone. Escalated messages say why; outside the window severities are untouched.',
     keywords: [
       'unattended',
       'night',
@@ -1955,7 +1955,7 @@ const List<Setting> settingsRegistry = [
     id: 'session.notifications.sound_alert',
     tier: SettingTier.advanced,
     label: 'Sound alert',
-    description: 'Play the alarm sound on safety/critical events. Independent of OS notification sound.',
+    description: 'Play the alarm tone for unsafe conditions, an emergency stop, a mount that stops tracking in a plan, and a meridian flip that you have not confirmed. The tone plays at the volume of this device.',
     keywords: ['sound', 'alarm', 'audio', 'alert', 'beep'],
     path: ['Settings', 'Your night', 'Notifications'],
     type: SettingType.bool(),

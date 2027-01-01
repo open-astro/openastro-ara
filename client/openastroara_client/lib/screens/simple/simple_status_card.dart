@@ -26,6 +26,7 @@ class SimpleStatusCard extends ConsumerStatefulWidget {
   const SimpleStatusCard({
     super.key,
     required this.maxHeight,
+    this.viewHeight = double.infinity,
     this.onOpen,
     this.onFirstHeight,
     this.folded = false,
@@ -59,6 +60,9 @@ class SimpleStatusCard extends ConsumerStatefulWidget {
 
   /// The room for it: messages beyond it fold into "+N more".
   final double maxHeight;
+
+  /// What is in view of the card before it scrolls.
+  final double viewHeight;
 
   /// Opens what a line or a message came from, on a tap.
   final ValueChanged<SimpleStatusOrigin>? onOpen;
@@ -140,6 +144,7 @@ class _SimpleStatusCardState extends ConsumerState<SimpleStatusCard> {
       countOnly: countOnly,
       onFold: widget.onFold,
       side: widget.side != null,
+      viewHeight: widget.viewHeight - _linesHeight,
       maxHeight: widget.maxHeight.isFinite
           ? math.max(0, widget.maxHeight - _linesHeight)
           : widget.maxHeight,

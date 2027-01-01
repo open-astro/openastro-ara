@@ -27,7 +27,7 @@ namespace OpenAstroAra.Server.Services;
 /// <summary>
 /// §58.14 — the pre-sleep self-test behind <c>GET /api/v1/preflight/today</c>. Every fact comes from
 /// a reader the daemon already has (device services, the profile store, the fault log, the sequencer,
-/// the client session, the notification preferences); this class only gathers and grades them. The
+/// the client session); this class only gathers and grades them. The
 /// grading is in pure static evaluators so each rule is unit-tested without a rig. Any reader that is
 /// missing (a slim test host) or throws yields an <c>unknown</c> item, never a silent "ok": the user is
 /// about to go to bed on this answer.
@@ -54,7 +54,6 @@ public sealed class PreflightChecklistService {
     private readonly ISequenceService? _sequences;
     private readonly ISequencerService? _sequencer;
     private readonly ClientSessionService? _sessions;
-    private readonly INotificationService? _notifications;
     private readonly OpenAstroAra.Profile.Interfaces.IProfileService? _profileService;
     private readonly Func<string, bool> _fileExists;
 
@@ -69,7 +68,6 @@ public sealed class PreflightChecklistService {
             ISequenceService? sequences = null,
             ISequencerService? sequencer = null,
             ClientSessionService? sessions = null,
-            INotificationService? notifications = null,
             OpenAstroAra.Profile.Interfaces.IProfileService? profileService = null,
             Func<string, bool>? fileExists = null) {
         _profiles = profiles;
@@ -82,7 +80,6 @@ public sealed class PreflightChecklistService {
         _sequences = sequences;
         _sequencer = sequencer;
         _sessions = sessions;
-        _notifications = notifications;
         _profileService = profileService;
         _fileExists = fileExists ?? File.Exists;
     }
@@ -138,7 +135,6 @@ public sealed class PreflightChecklistService {
 
         var window = UnattendedWindow(safety);
         var session = ReadQuiet(() => _sessions?.GetSession());
-        var prefs = await ReadAsync<NotificationPreferenceDto>(_notifications is null ? null : async () => (NotificationPreferenceDto?)await _notifications.GetPreferencesAsync(ct).ConfigureAwait(false)).ConfigureAwait(false);
 
         return new PreflightChecklistDto(
             GeneratedUtc: now,
@@ -149,7 +145,7 @@ public sealed class PreflightChecklistService {
             UnattendedWindowEnd: window.End,
             UnattendedWindowSource: window.Source,
             AlarmDevice: session?.Connected == true ? session.Hostname : null,
-            AlarmSoundEnabled: prefs.Value?.AlarmSoundEnabled ?? false,
+            AlarmSoundEnabled: ReadQuiet(() => _profiles.GetNotificationsSettings())?.SoundAlert == true,
             AllGood: IsAllGood(items, flips));
     }
 

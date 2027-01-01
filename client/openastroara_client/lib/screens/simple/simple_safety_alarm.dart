@@ -162,16 +162,6 @@ class _RoutePillsState extends ConsumerState<_RoutePills> {
       folds: true,
       foldedTo: notifier.foldedTo,
     );
-    final pills = Material(
-      type: MaterialType.transparency,
-      child: SimpleMessagePills(
-        maxHeight: double.infinity,
-        folded: !open,
-        onFold: () => setState(
-          open ? () => _fold.close(notifier, messages) : _fold.open,
-        ),
-      ),
-    );
     final top = media.padding.top + kToolbarHeight + kSimpleInset;
     // Level with the page's Stop (PageWithStop), and clear of it; over it once
     // opened, when large text leaves too little room beside it.
@@ -196,6 +186,23 @@ class _RoutePillsState extends ConsumerState<_RoutePills> {
             : open || popup
             ? 0
             : math.max(0, (stop - kSimpleMessageHeight) / 2));
+    final view = math.max(
+      kSimpleMessageHeight,
+      media.size.height -
+          math.max(bottom, strip.bottom) -
+          (popup ? popupTop : top),
+    );
+    final pills = Material(
+      type: MaterialType.transparency,
+      child: SimpleMessagePills(
+        maxHeight: double.infinity,
+        viewHeight: view,
+        folded: !open,
+        onFold: () => setState(
+          open ? () => _fold.close(notifier, messages) : _fold.open,
+        ),
+      ),
+    );
     return Stack(
       children: [
         Positioned(
@@ -212,12 +219,7 @@ class _RoutePillsState extends ConsumerState<_RoutePills> {
             child: ConstrainedBox(
               constraints: BoxConstraints(
                 maxWidth: kSimpleMessagesMaxWidth,
-                maxHeight: math.max(
-                  kSimpleMessageHeight,
-                  media.size.height -
-                      math.max(bottom, strip.bottom) -
-                      (popup ? popupTop : top),
-                ),
+                maxHeight: view,
               ),
               child: SingleChildScrollView(child: pills),
             ),
@@ -293,20 +295,6 @@ class _SimpleAlarmFace extends ConsumerWidget {
                   color: AraColors.textSecondary,
                 ),
               ),
-            // §41.1 — a phone: the sound and vibration note (not with Sound
-            // alert off: muted, it neither rings nor vibrates; not loaded
-            // from the rig, it rings).
-            if (!alarm.quiet &&
-                ref.watch(companionModeProvider) &&
-                ref.watch(notificationsSettingsProvider).value?.soundAlert !=
-                    false)
-              Text(
-                ref.watch(alarmSilentReasonProvider) == null
-                    ? context.l10n.safetyAlarmPhoneNote
-                    : context.l10n.safetyAlarmPhoneNoteSilent,
-                textAlign: TextAlign.center,
-                style: kSimpleText.copyWith(color: AraColors.textSecondary),
-              ),
             // Emergency Abort is the STOP hold (2 s), never a tap. At least
             // Silence's width; grows with larger text.
             ConstrainedBox(
@@ -335,6 +323,22 @@ class _SimpleAlarmFace extends ConsumerWidget {
                 child: Text(context.l10n.safetySilence),
               ),
             ),
+            // §41.1 — a phone: the sound and vibration note (not with Sound
+            // alert off: muted, it neither rings nor vibrates; not loaded
+            // from the rig, it rings). Under the buttons: it may not push Silence
+            // out of view.
+            if (!alarm.quiet &&
+                ref.watch(companionModeProvider) &&
+                ref.watch(notificationsSettingsProvider).value?.soundAlert !=
+                    false)
+              Text(
+                ref.watch(alarmSilentReasonProvider) == null
+                    ? context.l10n.safetyAlarmPhoneNote
+                    : context.l10n.safetyAlarmPhoneNoteSilent,
+                key: const Key('simple-safety-phone-note'),
+                textAlign: TextAlign.center,
+                style: kSimpleText.copyWith(color: AraColors.textSecondary),
+              ),
           ],
         ),
       ),
