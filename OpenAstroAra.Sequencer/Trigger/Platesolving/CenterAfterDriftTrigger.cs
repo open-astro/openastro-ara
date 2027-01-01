@@ -148,7 +148,7 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
         // #2501 — where the last go-to or re-center took the mount; before the first one, the place of the first light. The next round
         // of the block keeps it: the mount is still there.
         private Coordinates? mountAt;
-        // A light was solved. Before that, a move back would only warn each time on a daemon without a solver.
+        // A light was solved. Before that a rig can be without a solver, and each move back would fail and pause the plan.
         private bool solverWorks;
         private long lastSeenSequence = -1;
         private int lightsSinceSolve;
