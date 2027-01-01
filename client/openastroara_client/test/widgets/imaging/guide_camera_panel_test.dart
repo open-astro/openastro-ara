@@ -175,6 +175,7 @@ Future<void> _pumpPanel(
         ),
         // A start listens for its outcome event (#1664): no socket in a test.
         wsEventsProvider.overrideWith((ref) => const Stream<WsEvent>.empty()),
+        serverLinkUpProvider.overrideWithValue(true),
         guidingAssistantApiFactoryProvider.overrideWithValue(
           (_) => _FakeAssistant(),
         ),
@@ -699,6 +700,7 @@ void main() {
             guiderLiveApiFactoryProvider.overrideWithValue((_) => fake),
             guiderApiFactoryProvider.overrideWithValue((_) => _FakeGuider()),
             wsEventsProvider.overrideWith((ref) => const Stream<WsEvent>.empty()),
+            serverLinkUpProvider.overrideWithValue(true),
             guidingTuneProvider.overrideWith(() => _Tune(false)),
           ],
           child: const MaterialApp(
