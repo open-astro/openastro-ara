@@ -225,13 +225,14 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
             if (exposureItem.ImageType != "LIGHT") { return false; }
 
             var place = PlaceIn(nextItem.Parent);
+            double drift;
             lock (gate) {
                 // The plan went into or out of a block, and no go-to took the mount to the place of the light.
                 if (place is not null && mountAt is not null && solverWorks) {
                     lastDistanceArcMinutes = Math.Max(lastDistanceArcMinutes, ArcMinutes(mountAt, place));
                 }
+                drift = lastDistanceArcMinutes; // here: a solve that ends now writes the distance of the light before over it
             }
-            var drift = LastDistanceArcMinutes;
             // Without a place now (a move to an altitude and azimuth since), the drift from the place before counts no more.
             if (drift >= DistanceArcMinutes && place is not null) {
                 Logger.Info(string.Create(CultureInfo.InvariantCulture, $"Drift exceeded threshold: {drift:0.##} / {DistanceArcMinutes:0.##} arc minutes"));
