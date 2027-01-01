@@ -863,7 +863,7 @@ class _SimpleRunShutterState extends ConsumerState<SimpleRunShutter> {
     // Greyed out once a pause-now is on its way; a pause after the frame
     // can still be stepped up to now (#2172).
     final pausingNow = phase == SimpleRunPhase.pausing && !run.pausingAfterFrame;
-    final tap = run.busy ? null : _tap(phase);
+    final tap = run.controlsBusy ? null : _tap(phase);
     final ring = switch (phase) {
       _ when idle => AraColors.textDisabled,
       // White like every mode's ring; the paused colour while paused.
@@ -1810,7 +1810,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
               if (ok) widget.onCreated();
             },
       child: Text(
-        run.busy ? context.l10n.planSaving : context.l10n.planSave,
+        run.controlsBusy ? context.l10n.planSaving : context.l10n.planSave,
       ),
     );
     final queue = FilledButton(
@@ -1869,7 +1869,7 @@ class _SimpleRunSheetState extends ConsumerState<SimpleRunSheet> {
                 SimplePreflightStep.guide => context.l10n.preflightNextGuide,
                 _ => context.l10n.preflightStartImaging,
               }
-            : run.busy
+            : run.controlsBusy
             ? context.l10n.planStarting
             : startAt != null && !imaging
             ? context.l10n.planStartAt(_startClock(context, ref, startAt))
@@ -3074,12 +3074,13 @@ class _QueueList extends ConsumerWidget {
     // The Calibration block has no rows to edit and stays last.
     bool editable(int i) => open(i) && !run.targets[i].calibration;
 
-    Future<void> remove(int i) async {
-      final t = run.targets[i];
+    Future<void> remove(SimpleTarget t) async {
       final l10n = context.l10n;
       // Read before the await: this row may be gone when it returns.
       final container = ProviderScope.containerOf(context, listen: false);
-      if (!await notifier.remove(i)) return; // the rig said why
+      final from = notifier.shown;
+      final at = await notifier.remove(t.name);
+      if (at == null) return; // the rig said why
       if (container.read(simpleRunProvider).sequenceId == null) return;
       container
           .read(simpleMessagesProvider.notifier)
@@ -3090,7 +3091,10 @@ class _QueueList extends ConsumerWidget {
               // The Flats and the Calibration block can't be put back
               // ([SimpleRunNotifier.restore]).
               if (!t.calibration)
-                SimpleMessageAction(l10n.planUndo, () => notifier.restore(t, i)),
+                SimpleMessageAction(
+                  l10n.planUndo,
+                  () => notifier.restore(t, at, from: from),
+                ),
             ],
           );
     }
@@ -3118,7 +3122,7 @@ class _QueueList extends ConsumerWidget {
                   : context.l10n.planQueueThen,
               turn: turns.contains(i),
               onEdit: editable(i) ? () => onEdit(i) : null,
-              onRemove: open(i) && !run.busy ? () => remove(i) : null,
+              onRemove: open(i) ? () => remove(t) : null,
             )
           : Row(
         spacing: AraSpace.s8,
@@ -3178,14 +3182,14 @@ class _QueueList extends ConsumerWidget {
                     key: Key('simple-run-remove-$i'),
                     tooltip: context.l10n.planRemoveFromQueue(t.name),
                     icon: const Icon(Icons.close, size: 18),
-                    onPressed: run.busy ? null : () => remove(i),
+                    onPressed: () => remove(t),
                   )
                 : null,
           ),
         ],
       );
       // A swipe left removes it too (the × stays for those who don't swipe).
-      final swipe = !open(i) || run.busy
+      final swipe = !open(i)
           ? content
           : Dismissible(
               key: ValueKey('simple-run-swipe-${t.name}'),
@@ -3207,7 +3211,7 @@ class _QueueList extends ConsumerWidget {
               ),
               // The row goes when the rig confirms, not before.
               confirmDismiss: (_) async {
-                await remove(i);
+                await remove(t);
                 return false;
               },
               child: content,
@@ -3218,7 +3222,7 @@ class _QueueList extends ConsumerWidget {
         key: ValueKey('simple-run-row-${t.name}'),
         type: MaterialType.transparency,
         child: PlatformContextMenu(
-          items: !open(i) || run.busy
+          items: !open(i)
               ? const []
               : [
                   // The Calibration block has no rows to edit: only the tap's own targets.
@@ -3231,7 +3235,7 @@ class _QueueList extends ConsumerWidget {
                   ContextMenuItem(
                     context.l10n.planRemoveFromQueue(t.name),
                     Icons.close,
-                    () => remove(i),
+                    () => remove(t),
                     destructive: true,
                   ),
                 ],
@@ -3795,7 +3799,7 @@ class SimpleRunPanel extends ConsumerWidget {
                 TextButton(
                   key: const Key('simple-run-pause-after-frame'),
                   style: _line,
-                  onPressed: run.busy
+                  onPressed: run.controlsBusy
                       ? null
                       : () => ref
                             .read(simpleRunProvider.notifier)
@@ -4102,7 +4106,7 @@ class _SideRunState extends ConsumerState<_SideRun> {
               on: pausing,
               words: (l10n.deviceOn, l10n.deviceOff),
               group: l10n.planPauseAfterFrame,
-              onChanged: pausing || run.busy
+              onChanged: pausing || run.controlsBusy
                   ? null
                   : (_) => notifier.pauseAfterFrame(),
             ),

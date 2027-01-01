@@ -173,7 +173,7 @@ class _SimpleMonitorScreenState extends ConsumerState<SimpleMonitorScreen> {
           key: const Key('simple-monitor-pause'),
           icon: Icons.pause,
           label: pausingNow ? l10n.planPausingLabel : l10n.planPauseNow,
-          onTap: pausingNow || run.busy
+          onTap: pausingNow || run.controlsBusy
               ? null
               : ref.read(simpleRunProvider.notifier).pause,
         ),

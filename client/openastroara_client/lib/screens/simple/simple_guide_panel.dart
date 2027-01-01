@@ -350,7 +350,7 @@ class SimpleGuidePanel extends ConsumerWidget {
       key: const Key('simple-guide-panel'),
           lines: [
             PausedRunNotice(
-              busy: ref.watch(simpleRunProvider.select((r) => r.busy)),
+              busy: ref.watch(simpleRunProvider.select((r) => r.controlsBusy)),
               onResume: () => _resume(ref),
             ),
             if (line != null) Text(line, style: AraText.caption),
@@ -482,7 +482,7 @@ class _Sideways extends ConsumerWidget {
     final view = ref.watch(simpleGuiderViewProvider);
     final old = ref.watchReading(guiderStatusProvider).old;
     final paused = PausedRunNotice(
-      busy: ref.watch(simpleRunProvider.select((r) => r.busy)),
+      busy: ref.watch(simpleRunProvider.select((r) => r.controlsBusy)),
       onResume: onResume,
     );
     void open(int tab) => ref.read(simpleGuiderTabProvider.notifier).set(tab);

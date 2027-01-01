@@ -817,7 +817,8 @@ class SimpleRun {
     this.sequenceId,
     this.targets = const [],
     this.started = false,
-    this.busy = false,
+    this.controlsBusy = false,
+    this.removing = false,
     this.pausing = false,
     this.pausingAfterFrame = false,
     this.error,
@@ -830,7 +831,16 @@ class SimpleRun {
   final String? sequenceId;
   final List<SimpleTarget> targets;
   final bool started;
-  final bool busy;
+
+  /// A call in flight that Pause, Resume and Skip wait for too: any but a
+  /// removal.
+  final bool controlsBusy;
+
+  /// A target is on its way out of the queue.
+  final bool removing;
+
+  /// A call in flight that a start and every change of the queue wait for.
+  bool get busy => controlsBusy || removing;
 
   /// Pause asked for, not reached yet (#2172: a plain Pause stops the frame
   /// in hand at once; a flat set or a meridian flip still finishes first).
@@ -876,7 +886,8 @@ class SimpleRun {
   SimpleRun copyWith({
     List<SimpleTarget>? targets,
     bool? started,
-    bool? busy,
+    bool? controlsBusy,
+    bool? removing,
     bool? pausing,
     bool? pausingAfterFrame,
     String? error,
@@ -890,7 +901,8 @@ class SimpleRun {
     sequenceId: sequenceId,
     targets: targets ?? this.targets,
     started: started ?? this.started,
-    busy: busy ?? this.busy,
+    controlsBusy: controlsBusy ?? this.controlsBusy,
+    removing: removing ?? this.removing,
     pausing: pausing ?? this.pausing,
     pausingAfterFrame: pausingAfterFrame ?? this.pausingAfterFrame,
     error: error,
@@ -961,7 +973,8 @@ DateTime? simpleNextRise(
 }
 
 /// What was here when the person pressed Start: it starts nothing on another
-/// rig, for another list, or after a newer Emergency Stop.
+/// rig, for another list, or after a newer Emergency Stop. A removal too takes
+/// nothing out of another list, but an Emergency Stop does not end it.
 typedef _Press = ({AraServer? rig, String? list, DateTime? stop});
 
 /// The press on its way is not the one for what is here any more.
@@ -996,6 +1009,23 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   void _showRead(SimpleRun run) {
     _changesHere();
     state = _asRead = run;
+  }
+
+  /// The read that waits for the list to be free, and its openWaiting.
+  Future<void>? _laterRead;
+  bool _laterOpens = false;
+
+  /// Waits for the calls on their way.
+  Future<void> _untilFree() async {
+    while (ref.mounted && state.busy) {
+      final free = Completer<void>();
+      // Not [listenSelf]: that one ends when the rig changes.
+      final held = ref.container.listen(simpleRunProvider, (_, next) {
+        if (!next.busy && !free.isCompleted) free.complete();
+      });
+      await free.future;
+      held.close();
+    }
   }
 
   @override
@@ -1060,12 +1090,24 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// ended one does not come back, unless it never began; nothing changes when
   /// the rig cannot be read or this device changed the queue meanwhile.
   /// [openWaiting]: with nothing open, a list that does not run is opened too.
+  /// It waits for a call on its way: nobody asks again for what it would miss.
+  /// One read stands for all that wait.
   Future<void> readFromRig({bool openWaiting = true}) async {
+    if (state.busy) {
+      _laterOpens |= openWaiting;
+      return _laterRead ??= _untilFree().then((_) {
+        final opens = _laterOpens;
+        _laterRead = null;
+        _laterOpens = false;
+        return ref.mounted ? readFromRig(openWaiting: opens) : null;
+      });
+    }
     // Which night is over, and what its hour means, depends on the site.
     if (ref.read(siteSettingsProvider).value == null) {
       await ref.read(siteSettingsProvider.notifier).rigCopy();
     }
-    if (!ref.mounted || state.busy) return;
+    if (!ref.mounted) return;
+    if (state.busy) return readFromRig(openWaiting: openWaiting);
     // Held open for the reads, as [createImagingRun] does.
     final held = ref.container.listen(sequenceApiProvider, (_, _) {});
     try {
@@ -1353,7 +1395,10 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     try {
       run = await runOnRig(api, id);
     } catch (e) {
-      _fail(_why(e, (l) => l.planActionCreate));
+      _fail(
+        _why(e, (l) => l.planActionCreate),
+        controlsBusy: state.controlsBusy,
+      );
       return false;
     }
     if (simpleListOver(run) && state.sequenceId == id && !state.busy) {
@@ -1443,7 +1488,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     final flats = ref.read(simpleRunFlatsProvider);
     final guide = ref.read(simpleRunGuideProvider);
     final framing = ref.read(planFramingProvider);
-    if (sel == null || state.busy) return false;
+    if (sel == null || _saysBusy()) return false;
     final steps = await _loadRows();
     // No rows: the imaging defaults are not loaded, so there is no sub to
     // plan with (ADR 0015).
@@ -1453,7 +1498,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       );
       return false;
     }
-    if (!await _leaveEndedList() || state.busy) return false;
+    if (!await _leaveEndedList() || _saysBusy()) return false;
     final framed = simpleFramingFits(framing, sel) ? framing : null;
     // One block per name (the rig finds a target's block by it): a queued
     // target isn't added again; Start now moves it to the front instead.
@@ -1470,7 +1515,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     }
     final queue = state.sequenceId;
     final dawn = queue != null ? state.dawnStop : _newListDawn(startsAt);
-    state = state.copyWith(busy: true);
+    state = state.copyWith(controlsBusy: true);
     try {
       if (queue != null) _openList(queue);
       // Only a new queue takes it. A setting that cannot be read: park.
@@ -1533,7 +1578,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         await _moveBefore(queue, target.name, state.targets.first.name);
         state = state.copyWith(
           targets: [target, ...state.targets],
-          busy: false,
+          controlsBusy: false,
         );
       } else if (state.targets.indexWhere((t) => t.calibration)
           case final trailing when trailing >= 0) {
@@ -1541,19 +1586,19 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         await _moveBefore(queue, target.name, state.targets[trailing].name);
         state = state.copyWith(
           targets: [...state.targets]..insert(trailing, target),
-          busy: false,
+          controlsBusy: false,
         );
       } else {
         state = state.copyWith(
           targets: [...state.targets, target],
-          busy: false,
+          controlsBusy: false,
         );
       }
       if (flats == SimpleTargetFlats.endOfNight) await _syncEndFlats();
       return true;
     } on RunEndingException {
       state = state.copyWith(
-        busy: false,
+        controlsBusy: false,
         error: l10nFor(ref.read(appLocaleProvider)).planRunEnding,
       );
       return false;
@@ -1575,13 +1620,13 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     final guide = ref.read(simpleRunGuideProvider);
     final l = l10nFor(ref.read(appLocaleProvider));
     final n = mosaic.panels.length;
-    if (state.busy || n < 2) return false;
+    if (n < 2 || _saysBusy()) return false;
     final steps = await _loadRows();
     if (steps.isEmpty) {
       state = state.copyWith(error: l.settingsSectionNotLoaded);
       return false;
     }
-    if (!await _leaveEndedList() || state.busy) return false;
+    if (!await _leaveEndedList() || _saysBusy()) return false;
     final names = [for (var i = 0; i < n; i++) '${mosaic.name} ${i + 1}/$n'];
     // One block per name: a mosaic already queued is not added again.
     if (state.targets.any((t) => names.contains(t.name))) {
@@ -1595,7 +1640,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     final rise = sel != null && sel.belowHorizon && sel.name == mosaic.name
         ? sel.rise
         : null;
-    state = state.copyWith(busy: true);
+    state = state.copyWith(controlsBusy: true);
     try {
       if (queue != null) _openList(queue);
       // Only a new queue takes it. A setting that cannot be read: park.
@@ -1665,12 +1710,12 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         }
         state = state.copyWith(
           targets: [...state.targets]..insertAll(trailing, panels),
-          busy: false,
+          controlsBusy: false,
         );
       } else {
         state = state.copyWith(
           targets: [...state.targets, ...panels],
-          busy: false,
+          controlsBusy: false,
         );
       }
       if (flats == SimpleTargetFlats.endOfNight) await _syncEndFlats();
@@ -1683,7 +1728,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
           );
       return true;
     } on RunEndingException {
-      state = state.copyWith(busy: false, error: l.planRunEnding);
+      state = state.copyWith(controlsBusy: false, error: l.planRunEnding);
       return false;
     } catch (e) {
       _fail(_why(e, (l) => l.planActionCreate));
@@ -1730,8 +1775,8 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     if (api == null ||
         id == null ||
         i >= state.targets.length ||
-        state.busy ||
-        steps.isEmpty) {
+        steps.isEmpty ||
+        _saysBusy()) {
       return false;
     }
     final t = state.targets[i];
@@ -1742,7 +1787,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     final next = i + 1 < state.targets.length
         ? state.targets[i + 1].name
         : null;
-    state = state.copyWith(busy: true);
+    state = state.copyWith(controlsBusy: true);
     try {
       // A run refused for a section not loaded must not cost the block it
       // would replace: ask before the removal.
@@ -1794,7 +1839,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       );
       state = state.copyWith(
         targets: [...state.targets]..[i] = edited,
-        busy: false,
+        controlsBusy: false,
       );
       // Its filters may have changed: the end-of-night flats follow them.
       if (t.flats == SimpleTargetFlats.endOfNight) await _syncEndFlats();
@@ -1844,16 +1889,33 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// so what came back would be a target at 0h, 0°. False too, with the reason,
   /// for a target that was added again meanwhile: one block per name. Once the
   /// rig has it, it is back: it stays where the add put it when the run came to
-  /// its old place meanwhile, and flats that did not follow are said.
-  Future<bool> restore(SimpleTarget t, int at) async {
+  /// its old place meanwhile, and flats that did not follow are said. It waits
+  /// for any call on its way: its message is gone, so nobody could ask again.
+  /// [from]: the list it was removed from, [shown] at the removal; the one
+  /// shown now without it. Nothing goes into another list.
+  Future<bool> restore(
+    SimpleTarget t,
+    int at, {
+    ({AraServer? rig, String? list, DateTime? stop})? from,
+  }) {
+    final press = from ?? shown;
+    return _inTurn(() => _restore(press, t, at));
+  }
+
+  /// What a press of now is for, for [restore] later.
+  ({AraServer? rig, String? list, DateTime? stop}) get shown => _press;
+
+  Future<bool> _restore(_Press press, SimpleTarget t, int at) async {
+    await _untilFree();
+    if (!_shows(press)) return false;
     final api = ref.read(sequenceApiProvider);
-    final id = state.sequenceId;
-    if (id == null || state.busy || t.calibration || t.steps.isEmpty) return false;
+    final id = press.list;
+    if (id == null || t.calibration || t.steps.isEmpty) return false;
     if (state.targets.any((q) => q.name == t.name)) {
       _fail(l10nFor(ref.read(appLocaleProvider)).planAlreadyQueued(t.name));
       return false;
     }
-    state = state.copyWith(busy: true);
+    state = state.copyWith(controlsBusy: true);
     try {
       _openList(id);
       final r = await createImagingRun(
@@ -1896,7 +1958,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         state = state.copyWith(targets: [...others]..insert(end, t));
         state = state.copyWith(targets: await _asOnRig(api, id));
       }
-      state = state.copyWith(busy: false);
+      state = state.copyWith(controlsBusy: false);
       // The last End of night target took the Flats block with it.
       if (t.flats == SimpleTargetFlats.endOfNight) {
         try {
@@ -1923,12 +1985,12 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     final id = state.sequenceId;
     final n = state.targets.length;
     if (id == null ||
-        state.busy ||
         from == to ||
         from < 0 ||
         to < 0 ||
         from >= n ||
-        to >= n) {
+        to >= n ||
+        _saysBusy()) {
       return false;
     }
     // The blocks after the targets stay there: nothing moves among them.
@@ -1937,7 +1999,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     }
     final wanted = [...state.targets];
     wanted.insert(to, wanted.removeAt(from));
-    state = state.copyWith(busy: true);
+    state = state.copyWith(controlsBusy: true);
     try {
       final now = [for (final t in state.targets) t.name];
       for (var k = 0; k < wanted.length; k++) {
@@ -1945,7 +2007,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         await _moveBefore(id, wanted[k].name, now[k]);
         now.insert(k, now.removeAt(now.indexOf(wanted[k].name)));
       }
-      state = state.copyWith(targets: wanted, busy: false);
+      state = state.copyWith(targets: wanted, controlsBusy: false);
       return true;
     } catch (e) {
       final api = ref.read(sequenceApiProvider);
@@ -2022,7 +2084,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// it runs in when it started a queue of its own, else null.
   Future<String?> runCalibration(Map<String, dynamic> block) async {
     final api = ref.read(sequenceApiProvider);
-    if (api == null || state.busy) return null;
+    if (api == null || _saysBusy()) return null;
     final press = _press;
     // What the queue's own run says: the one open here can be another plan's
     // (#1185), and the queue can have ended while that one was.
@@ -2033,12 +2095,17 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       run = queue == null ? null : await runOnRig(api, queue);
       other = queue == null ? null : await _planInTheWay(api, queue);
     } catch (e) {
-      if (_shows(press)) _fail(_why(e, (l) => l.calibrationActionShoot));
+      if (_shows(press)) {
+        _fail(
+          _why(e, (l) => l.calibrationActionShoot),
+          controlsBusy: state.controlsBusy,
+        );
+      }
       return null;
     }
-    if (state.busy || _gone(press)) return null;
+    if (_saysBusy() || _gone(press)) return null;
     if (queue == null || simpleListOver(run)) {
-      state = const SimpleRun().copyWith(busy: true);
+      state = const SimpleRun().copyWith(controlsBusy: true);
       final empty = _again(press);
       try {
         final id = await api.create(
@@ -2052,7 +2119,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         state = SimpleRun(
           sequenceId: id,
           targets: [_calibrationTarget(time)],
-          busy: true,
+          controlsBusy: true,
         );
         // Calibration frames do not depend on the clock: no #1945 question.
         final own = _again(press);
@@ -2123,7 +2190,8 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     final api = ref.read(sequenceApiProvider);
     final id = state.sequenceId;
     final l = l10nFor(ref.read(appLocaleProvider));
-    if (api == null || id == null || state.busy) {
+    if (_saysBusy()) return false;
+    if (api == null || id == null) {
       _fail(l.calibrationNoQueue);
       return false;
     }
@@ -2131,7 +2199,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       _fail(l.calibrationAlreadyQueued);
       return false;
     }
-    state = state.copyWith(busy: true);
+    state = state.copyWith(controlsBusy: true);
     try {
       final body = (await api.getSequenceDetail(id)).body;
       final run = await runOnRig(api, id);
@@ -2151,7 +2219,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       }
       state = state.copyWith(
         targets: [...state.targets, _calibrationTarget(calibrationBlockTime(block))],
-        busy: false,
+        controlsBusy: false,
       );
       return true;
     } catch (e) {
@@ -2160,17 +2228,42 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     }
   }
 
-  /// Remove target [i] from the queue (one not started yet): live from a
-  /// running sequence, else from the stored body. True once it is off the rig.
-  Future<bool> remove(int i) async {
-    final api = ref.read(sequenceApiProvider);
-    final id = state.sequenceId;
-    if (api == null || id == null || i >= state.targets.length) return false;
-    final name = state.targets[i].name;
+  /// The last removal or Undo asked for. The next one waits for it: each works
+  /// from the queue that the one before left on the rig.
+  Future<void> _lastTurn = Future.value();
+
+  Future<T> _inTurn<T>(Future<T> Function() change) {
+    final turn = _lastTurn.then((_) => change());
+    _lastTurn = turn.then((_) {}, onError: (_) {});
+    return turn;
+  }
+
+  /// Remove the target named [name] from the queue (one not started yet): live
+  /// from a running sequence, else from the stored body. A second removal waits
+  /// for the first. Gives the place it had, for [restore], once it is off the
+  /// rig; null when it is not, or when another list shows by then.
+  Future<int?> remove(String name) {
+    final press = _press;
+    return _inTurn(() => _remove(press, name));
+  }
+
+  Future<int?> _remove(_Press press, String name) async {
+    final at = state.targets.indexWhere((t) => t.name == name);
+    if (at < 0 || !_take(press, removal: true)) return null;
+    final api = ref.read(sequenceApiProvider)!;
+    final id = press.list!;
+    final gone = state.targets[at];
     var removed = false;
     try {
-      final gone = state.targets[i];
-      await _removeBlock(api, id, name);
+      try {
+        await _removeBlock(api, id, name);
+      } catch (_) {
+        // The rig can have taken it out with only the answer lost.
+        final now = await api.getSequenceDetail(id);
+        if (indexOfTargetBlock(now.body, name) >= 0) rethrow;
+        _showInEditor(now);
+      }
+      if (!_shows(press)) return null;
       removed = true;
       // By name: the list may have been read again meanwhile.
       state = state.copyWith(
@@ -2186,10 +2279,16 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         await api.deleteSequence(id);
         state = const SimpleRun();
       }
+      state = state.copyWith(removing: false);
     } catch (e) {
-      _fail(_why(e, (l) => l.planActionRemove));
+      if (!_shows(press)) return null;
+      _fail(
+        _why(e, (l) => l.planActionRemove),
+        undo: state.copyWith(removing: false),
+        controlsBusy: state.controlsBusy,
+      );
     }
-    return removed;
+    return removed ? at : null;
   }
 
   /// Create and start (or ▶ with a target picked and no plan yet); with a
@@ -2234,8 +2333,15 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         undo: undo,
       );
     } else {
-      state = (undo ?? state).copyWith(busy: false);
+      state = (undo ?? state).copyWith(controlsBusy: false);
     }
+    return true;
+  }
+
+  /// Whether a call is still on its way; a message says so then.
+  bool _saysBusy() {
+    if (!state.busy) return false;
+    _say(l10nFor(ref.read(appLocaleProvider)).planQueueBusy);
     return true;
   }
 
@@ -2243,25 +2349,22 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// the same list would write into the plan that runs.
   _Press? _unread;
 
-  /// Takes the list for the start of [press]: one at a time.
-  bool _take(_Press press) {
+  /// Takes the list for the start of [press], or for a [removal], which leaves
+  /// Pause and Skip free: one at a time.
+  bool _take(_Press press, {bool removal = false}) {
     if (!_shows(press) ||
         (press.list ?? '').isEmpty ||
         ref.read(sequenceApiProvider) == null) {
       return false;
     }
-    if (state.busy ||
-        (_unread?.rig, _unread?.list) == (press.rig, press.list)) {
-      ref
-          .read(simpleMessagesProvider.notifier)
-          .show(
-            SimpleMessageKind.error,
-            l10nFor(ref.read(appLocaleProvider)).planQueueBusy,
-            origin: SimpleStatusOrigin.plan,
-          );
+    if (_saysBusy()) return false;
+    if ((_unread?.rig, _unread?.list) == (press.rig, press.list)) {
+      _say(l10nFor(ref.read(appLocaleProvider)).planQueueBusy);
       return false;
     }
-    state = state.copyWith(busy: true);
+    state = removal
+        ? state.copyWith(removing: true)
+        : state.copyWith(controlsBusy: true);
     return true;
   }
 
@@ -2287,7 +2390,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       open.complete(false);
     }
     if (clockErr == null) return go(press);
-    state = state.copyWith(busy: false); // free while the question is open
+    state = state.copyWith(controlsBusy: false); // free while the question is open
     final l = l10nFor(ref.read(appLocaleProvider));
     final answer = _clockAsk = Completer<bool>();
     int? qid;
@@ -2468,18 +2571,20 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     );
   }
 
-  /// Saves the queue's [body] on the rig. Standard's Sequence tab gets it too
-  /// when it holds this queue: the next target is added to what it holds, and
-  /// an old copy there would bring back what was taken out. Settings changed
-  /// there and not saved yet stay; steps moved or added there and not saved do
-  /// not, since they have no place in the new queue.
+  /// Saves the queue's [body] on the rig.
   Future<void> _save(
     SequenceClient api,
     String id,
     Map<String, dynamic> body,
-  ) async {
-    final saved = await api.updateSequence(id, body: body);
-    if (ref.read(sequenceEditorProvider)?.id == id) {
+  ) async => _showInEditor(await api.updateSequence(id, body: body));
+
+  /// Standard's Sequence tab gets the queue as the rig has it, [saved], when it
+  /// holds this queue: the next target is added to what it holds, and
+  /// an old copy there would bring back what was taken out. Settings changed
+  /// there and not saved yet stay; steps moved or added there and not saved do
+  /// not, since they have no place in the new queue.
+  void _showInEditor(SequenceDetail saved) {
+    if (ref.read(sequenceEditorProvider)?.id == saved.id) {
       final editor = ref.read(sequenceEditorProvider.notifier)..adopt(saved);
       if (!identical(ref.read(sequenceEditorProvider)?.originalBody, saved.body)) {
         editor.load(saved);
@@ -2564,11 +2669,15 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
     final api = ref.read(sequenceApiProvider);
     final id = press != null ? press.list : _runId;
     // One at a time: a second tap while the first is on its way isn't sent.
-    if (api == null || id == null || id.isEmpty || state.busy && press == null) {
+    if (api == null ||
+        id == null ||
+        id.isEmpty ||
+        state.controlsBusy && press == null) {
       return false;
     }
+    final shown = press ?? _press;
     final undo = state;
-    state = (before ?? state).copyWith(busy: true);
+    state = (before ?? state).copyWith(controlsBusy: true);
     try {
       try {
         await op(api, id);
@@ -2587,7 +2696,7 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
         await op(api, id);
       }
       _unread = press ?? _unread;
-      state = state.copyWith(busy: false);
+      state = state.copyWith(controlsBusy: false);
       if (press != null) ref.read(selectedSequenceIdProvider.notifier).select(id);
     } catch (e) {
       if (press != null && !_shows(press)) return false;
@@ -2598,7 +2707,15 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
       ref.read(selectedSequenceIdProvider.notifier).openPlanInTheWay(e);
       _fail(
         _why(e, action),
-        undo: undo,
+        // Not the targets: a removal can have ended meanwhile.
+        undo: _shows(shown)
+            ? state.copyWith(
+                started: undo.started,
+                start: undo.start,
+                pausing: undo.pausing,
+                pausingAfterFrame: undo.pausingAfterFrame,
+              )
+            : null,
         noStorage: Refusal.of(e)?.nowhereToSave ?? false,
       );
       await ref.read(sequenceRunStateProvider.notifier).refresh();
@@ -2616,8 +2733,21 @@ class SimpleRunNotifier extends Notifier<SimpleRun> {
   /// clear. The sheet that would show it may be closed (Preflight's last
   /// Done, a Stop from the shutter); pre-flight refusals a sheet can show
   /// (already queued, run ending) set [SimpleRun.error] instead.
-  void _fail(String why, {SimpleRun? undo, bool noStorage = false}) {
-    state = (undo ?? state).copyWith(busy: false, noStorage: noStorage);
+  /// [controlsBusy]: another call is still on its way.
+  void _fail(
+    String why, {
+    SimpleRun? undo,
+    bool noStorage = false,
+    bool controlsBusy = false,
+  }) {
+    state = (undo ?? state).copyWith(
+      controlsBusy: controlsBusy,
+      noStorage: noStorage,
+    );
+    _say(why);
+  }
+
+  void _say(String why) {
     // The same failure again (Pause tapped on every long step) is the pill
     // already showing, not another one (#1875).
     final shown = ref

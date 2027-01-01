@@ -1,14 +1,17 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/features/feature_list.dart' show Way;
 import 'package:openastroara/screens/simple/phone_page.dart';
 import 'package:openastroara/screens/simple/simple_monitor_sideways.dart';
 import 'package:openastroara/state/simple_monitor_state.dart';
+import 'package:openastroara/state/simple_run_state.dart';
 import 'package:openastroara/state/wizard_state.dart';
 import 'package:openastroara/widgets/album/album_card.dart';
 import 'package:openastroara/widgets/emergency_stop_button.dart';
 import 'package:openastroara/widgets/library/frame_thumbnail.dart';
 
+import 'fake_rig.dart';
 import 'looks.dart';
 import 'sideways_pages_rig.dart';
 import 'way_in.dart';
@@ -36,6 +39,7 @@ Future<void> _page(
   double text = 1,
   MonitorSnapshot? monitor,
   bool running = false,
+  FakeRig? rig,
   List<String>? cut,
 }) async {
   tester.platformDispatcher.textScaleFactorTestValue = text;
@@ -55,7 +59,7 @@ Future<void> _page(
   final c = await showLook(
     tester,
     Look.phone,
-    fullNightRig(),
+    rig ?? fullNightRig(),
     size: size,
     overrides: [
       bestTonight,
@@ -184,6 +188,19 @@ void main() {
       expect(_key('simple-monitor-pause'), findsNothing);
       expect(_key('simple-monitor-plan').hitTestable(), findsOneWidget);
     }, monitor: monitorIdle());
+  });
+
+  testWidgets('sideways Monitor pauses a plan while a target is on its way out of the queue', (tester) async {
+    final rig = fullNightRig();
+    await _page(tester, 'monitor', () async {
+      final run = ProviderScope.containerOf(
+        tester.element(_key('simple-monitor-pause')),
+      ).read(simpleRunProvider.notifier);
+      run.state = run.state.copyWith(removing: true);
+      await tester.pump();
+      await _tap(tester, 'simple-monitor-pause');
+      expect(rig.told.where((path) => path.endsWith('/run/pause')), hasLength(1));
+    }, running: true, rig: rig);
   });
 
   test('the altitude now is read off the curve, and is unknown by day', () {

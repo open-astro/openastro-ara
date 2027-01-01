@@ -132,6 +132,21 @@ class _Run extends SimpleRunNotifier {
 
   @override
   Future<void> stop() async => stops++;
+
+  var pausesAfterFrame = 0;
+
+  @override
+  Future<void> pauseAfterFrame() async => pausesAfterFrame++;
+
+  /// Asked to go; the rig never answers.
+  final removals = <String>[];
+
+  @override
+  Future<int?> remove(String name) {
+    removals.add(name);
+    state = state.copyWith(removing: true);
+    return Completer<int?>().future;
+  }
 }
 
 class _RunState extends SequenceRunStateNotifier {
@@ -583,6 +598,27 @@ void main() {
     await _tap(tester, 'simple-run-edit-1');
     expect(_key('simple-run-save').hitTestable(), findsOneWidget);
     expect(shell.read(simpleRunPlanProvider).single.frameCount, 60);
+    await closeLook(tester, shell);
+  });
+
+  testWidgets('on a phone sideways a second × in the queue counts while the first removal is on its way', (tester) async {
+    final shell = await _open(tester, queue: _queue());
+    await _tap(tester, 'simple-run-queue-open');
+    await _tap(tester, 'simple-run-queue-edit');
+    await _tap(tester, 'simple-run-remove-0');
+    await _tap(tester, 'simple-run-remove-1');
+    final run = shell.read(simpleRunProvider.notifier) as _Run;
+    expect(run.removals, ['Orion Nebula', 'Pleiades']);
+    await closeLook(tester, shell);
+  });
+
+  testWidgets('on a phone sideways the Pause after this frame switch works while a removal is on its way', (tester) async {
+    final shell = await _open(tester, queue: _queue(started: true), run: SequenceRunState.running);
+    final run = shell.read(simpleRunProvider.notifier) as _Run;
+    unawaited(run.remove('Pleiades'));
+    await settle(tester);
+    await _tap(tester, 'simple-run-pause-after-frame');
+    expect(run.pausesAfterFrame, 1);
     await closeLook(tester, shell);
   });
 
