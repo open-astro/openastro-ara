@@ -401,12 +401,12 @@ const features = <Feature>[
   Feature(
     'Message for an Emergency Stop that was pressed while the app had no link',
     simple: ByItself(
-      'the link to the rig comes back after such a stop',
+      'the link to the rig comes back by itself after such a stop',
       provenBy: 'test/both_looks/missed_emergency_stop_test.dart',
       test: r'${look.title}: an Emergency Stop the app missed is a message with its time and no alarm, and a live one still rings',
     ),
     full: ByItself(
-      'the link to the rig comes back after such a stop',
+      'the link to the rig comes back by itself after such a stop',
       provenBy: 'test/both_looks/missed_emergency_stop_test.dart',
       test: r'${look.title}: an Emergency Stop the app missed is a message with its time and no alarm, and a live one still rings',
     ),

@@ -237,6 +237,8 @@ class _SimpleRigPromptsState extends ConsumerState<SimpleRigPrompts> {
         l10n.estopMissed(rigTimeText(l10n, prompt.at!)),
         // Nobody may be looking: only the person puts it away.
         sticky: true,
+        // It is over: on Monitor what waits for the person goes first.
+        fromRig: true,
       ),
       RigPromptKind.mountHomeOnConnect => throw StateError(
         'the mount Home question has its own banner',
