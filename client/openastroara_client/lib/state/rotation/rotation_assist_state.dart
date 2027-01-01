@@ -308,6 +308,10 @@ class RotationHint {
 /// A change smaller than this between two solves is solver jitter, not a move.
 const double rotationMoveThresholdDeg = 0.4;
 
+/// So many frames in a row that did not solve end the advice of the last one
+/// that did (#2502). One is a turn made during the exposure.
+const int rotationUnsolvedLimit = 2;
+
 RotationHint rotationHint(RotationAssistStatus status, AppLocalizations l) {
   final latest = status.latest;
   // The Done check outranks the loop's advice: its verdict comes from the
@@ -351,6 +355,14 @@ RotationHint rotationHint(RotationAssistStatus status, AppLocalizations l) {
       RotateAdvice.noSolve,
       l.rotateHintNoSolve,
       l.rotateHintNoSolveDetail,
+    );
+  }
+  // The rig keeps the count after a stop, when no frame comes any more.
+  if (status.active && status.consecutiveFailures >= rotationUnsolvedLimit) {
+    return RotationHint(
+      RotateAdvice.noSolve,
+      l.rotateHintNoSolve,
+      l.rotateHintUnsolvedDetail(status.consecutiveFailures),
     );
   }
   if (latest == null) {

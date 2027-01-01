@@ -9,6 +9,7 @@ import 'package:openastroara/l10n/l10n.dart';
 import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/state/imaging/last_frame_state.dart';
 import 'package:openastroara/state/imaging/live_view_frame_state.dart';
+import 'package:openastroara/state/ws/ws_providers.dart';
 import 'package:openastroara/widgets/imaging/frame_viewer.dart';
 
 import '../../support/screen_words.dart';
@@ -51,11 +52,13 @@ void main() {
         ['Nenhum quadro ainda', 'Use Fazer um quadro para capturar ou inicie uma sequência na aba Sequência'],
       ),
       (const LiveFrameState(active: true), ['Iniciando o Live View…', 'AO VIVO']),
-      (LiveFrameState(active: true, jpeg: bytes, error: 'x'), ['AO VIVO', 'Live View: Não foi possível fazer isso.']),
+      (const LiveFrameState(active: true, silent: true), ['Live View: Seu setup não responde.']),
+      (LiveFrameState(active: true, jpeg: bytes, error: 'x', silent: true), ['ÚLTIMO', 'Live View: Não foi possível fazer isso.']),
     ]) {
       await t.pumpWidget(ProviderScope(
         overrides: [
           liveViewFrameProvider.overrideWith(() => _Live(live)),
+          serverLinkUpProvider.overrideWithValue(true),
           lastCapturedFrameIdProvider.overrideWith(_NoFrame.new),
         ],
         child: MaterialApp(
@@ -77,6 +80,7 @@ void main() {
       overrides: [
         liveViewFrameProvider.overrideWith(() => _Live(LiveFrameState(
               active: true,
+              silent: true,
               error: DioException(
                 requestOptions: options,
                 type: DioExceptionType.badResponse,
@@ -87,10 +91,32 @@ void main() {
                 ),
               ),
             ))),
+        serverLinkUpProvider.overrideWithValue(true),
       ],
       child: const MaterialApp(home: Scaffold(body: FrameViewer())),
     ));
     expect(find.text('Live View: The camera is not connected.'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Live View opens fitted to the window, whole', (t) async {
+    final bytes = await _png(t);
+    await t.pumpWidget(ProviderScope(
+      overrides: [
+        liveViewFrameProvider.overrideWith(() => _Live(LiveFrameState(active: true, jpeg: bytes))),
+        serverLinkUpProvider.overrideWithValue(true),
+      ],
+      child: const MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(width: 400, height: 200, child: FrameViewer()),
+          ),
+        ),
+      ),
+    ));
+    expect(t.getRect(find.byType(Image)), const Rect.fromLTWH(0, 0, 400, 200));
+    expect(t.widget<Image>(find.byType(Image)).fit, BoxFit.contain);
     await t.pumpWidget(const SizedBox());
   });
 

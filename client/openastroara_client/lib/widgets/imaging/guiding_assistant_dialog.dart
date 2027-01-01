@@ -8,7 +8,10 @@ import '../../state/guider/guider_live_state.dart';
 import '../../state/guider/guider_state.dart';
 import '../../state/guider/guiding_assistant_state.dart';
 import '../../state/polar_align/polar_align_state.dart';
+import '../../state/settings/equipment_connection_state.dart'
+    show EquipmentDeviceType;
 import '../../theme/ara_colors.dart';
+import '../equipment/old_reading_text.dart';
 import 'guide_camera_panel.dart' show GuideCameraView;
 import '../../util/friendly_error.dart';
 import '../../l10n/l10n.dart';
@@ -68,11 +71,15 @@ class _GuidingAssistantPanelState extends ConsumerState<GuidingAssistantPanel> {
         guiderStatusProvider.select((s) => s.asData?.value?.stopEndsPhase ?? false));
     final liveState = ref.watch(guiderLiveProvider);
     final live = liveState.live;
+    final old = ref.watch(guiderLiveOldProvider);
     final liveNotifier = ref.read(guiderLiveProvider.notifier);
     final looping = live.isLooping;
     final starSelected = looping && live.hasLock;
     final calibrated = liveState.calibration.data?.calibrated == true;
-    final ready = looping && starSelected && calibrated;
+    final ready = old == null && looping && starSelected && calibrated;
+    // Of an old reading one line says why: not the failed reads as well.
+    final error = old == null ? state.error : state.actionError;
+    final liveError = old == null ? liveState.error : liveState.actionError;
     final status = state.status;
     final text = Theme.of(context).textTheme;
     final recs = status.recommendations;
@@ -108,16 +115,23 @@ class _GuidingAssistantPanelState extends ConsumerState<GuidingAssistantPanel> {
               const SizedBox(width: 8),
               Text('Guiding Assistant', style: text.titleMedium),
               const SizedBox(width: 12),
-              Flexible(
-                child: Text(
-                  _headline(state, guiding: guiding, ready: ready),
-                  key: const Key('guiding-assistant-headline'),
-                  overflow: TextOverflow.ellipsis,
-                  style: text.bodySmall?.copyWith(
-                    color: _headlineColor(state, guiding: guiding),
+              if (_headline(
+                    state,
+                    old: old != null,
+                    guiding: guiding,
+                    ready: ready,
+                  )
+                  case final headline?)
+                Flexible(
+                  child: Text(
+                    headline,
+                    key: const Key('guiding-assistant-headline'),
+                    overflow: TextOverflow.ellipsis,
+                    style: text.bodySmall?.copyWith(
+                      color: _headlineColor(state, guiding: guiding),
+                    ),
                   ),
                 ),
-              ),
               const Spacer(),
               IconButton(
                 tooltip: 'Close',
@@ -137,20 +151,29 @@ class _GuidingAssistantPanelState extends ConsumerState<GuidingAssistantPanel> {
             style: text.bodySmall?.copyWith(color: AraColors.textSecondary),
           ),
           const SizedBox(height: 8),
-          _Requirements(
-            looping: looping,
-            starSelected: starSelected,
-            calibrated: calibrated,
-            lockX: live.lockX,
-            lockY: live.lockY,
-            onFindStar:
-                !live.connected ||
-                    liveState.busy ||
-                    guiding ||
-                    status.isRunning
-                ? null
-                : () => unawaited(liveNotifier.findStar()),
-          ),
+          // What it needs is not known from an old reading. The reason has a
+          // line of its own, which wraps: the title row cut it.
+          if (old != null)
+            Text(
+              oldReadingText(context.l10n, old, EquipmentDeviceType.guider),
+              key: const Key('guiding-assistant-old'),
+              style: text.bodySmall?.copyWith(color: AraColors.textSecondary),
+            )
+          else
+            _Requirements(
+              looping: looping,
+              starSelected: starSelected,
+              calibrated: calibrated,
+              lockX: live.lockX,
+              lockY: live.lockY,
+              onFindStar:
+                  !live.connected ||
+                      liveState.busy ||
+                      guiding ||
+                      status.isRunning
+                  ? null
+                  : () => unawaited(liveNotifier.findStar()),
+            ),
           // The picture the tap needs: the dialog covers the guide camera
           // window, so the locked star is shown here and a tap picks another.
           if (!status.isRunning && liveState.frame != null)
@@ -161,7 +184,8 @@ class _GuidingAssistantPanelState extends ConsumerState<GuidingAssistantPanel> {
                 child: GuideCameraView(
                   frame: liveState.frame,
                   live: live,
-                  onTap: live.connected && !liveState.busy && !guiding
+                  old: old != null,
+                  onTap: old == null && live.connected && !liveState.busy && !guiding
                       ? (x, y) => unawaited(liveNotifier.selectStar(x, y))
                       : null,
                 ),
@@ -290,12 +314,12 @@ class _GuidingAssistantPanelState extends ConsumerState<GuidingAssistantPanel> {
                 ),
             ],
           ),
-          if (state.error != null || liveState.error != null)
+          if (error != null || liveError != null)
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Text(
-                state.error != null
-                    ? _plainError(failureReason(context.l10n, state.error!))
+                error != null
+                    ? _plainError(failureReason(context.l10n, error))
                     : guiderLiveFailure(context.l10n, liveState)!,
                 key: const Key('guiding-assistant-error'),
                 style: text.bodySmall?.copyWith(color: AraColors.accentError),
@@ -312,8 +336,9 @@ class _GuidingAssistantPanelState extends ConsumerState<GuidingAssistantPanel> {
       ? 'No star is selected yet. Press Find star, then Start again.'
       : e;
 
-  static String _headline(
+  static String? _headline(
     GuidingAssistantState state, {
+    required bool old,
     required bool guiding,
     required bool ready,
   }) {
@@ -327,6 +352,7 @@ class _GuidingAssistantPanelState extends ConsumerState<GuidingAssistantPanel> {
       'measuring_backlash' => 'Measuring Dec backlash…',
       'done' => 'Done — review the suggestions.',
       'failed' => 'Failed.',
+      _ when old => null,
       _ when guiding =>
         'Stop guiding first — the star must drift freely while it measures.',
       _ when ready => 'Ready. Press Start.',

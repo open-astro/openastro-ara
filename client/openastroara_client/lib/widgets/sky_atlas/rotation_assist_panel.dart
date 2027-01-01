@@ -632,6 +632,8 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
     final onTarget =
         hint.advice == RotateAdvice.onTarget ||
         hint.advice == RotateAdvice.confirmed;
+    // The newest frames did not solve: the angle is that of an earlier one.
+    final old = hint.advice == RotateAdvice.noSolve;
     final (icon, color) = switch (hint.advice) {
       RotateAdvice.confirming => (
         Icons.hourglass_top_rounded,
@@ -689,7 +691,11 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
             fontSize: 40,
             fontWeight: FontWeight.w300,
             height: 1.05,
-            color: onTarget ? AraColors.accentConnected : AraColors.textPrimary,
+            color: onTarget
+                ? AraColors.accentConnected
+                : old
+                ? AraColors.textSecondary
+                : AraColors.textPrimary,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
@@ -771,17 +777,20 @@ class _RotationAssistPanelState extends ConsumerState<RotationAssistPanel> {
             onTarget: onTarget,
             height: 220,
           ),
-          const SizedBox(height: 4),
-          Text(
-            onTarget
-                ? l10n.rotateFrameNoteMatch(frame)
-                : l10n.rotateFrameNoteOff(frame),
-            style: TextStyle(
-              fontSize: _small(11.5),
-              color: AraColors.textSecondary,
-              height: 1.3,
+          // It says that the sky shows where the camera points right now.
+          if (!old) ...[
+            const SizedBox(height: 4),
+            Text(
+              onTarget
+                  ? l10n.rotateFrameNoteMatch(frame)
+                  : l10n.rotateFrameNoteOff(frame),
+              style: TextStyle(
+                fontSize: _small(11.5),
+                color: AraColors.textSecondary,
+                height: 1.3,
+              ),
             ),
-          ),
+          ],
         ],
       ],
     );

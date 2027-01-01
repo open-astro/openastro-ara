@@ -22,6 +22,7 @@ import 'package:openastroara/state/equipment/filter_wheel_state.dart';
 import 'package:openastroara/state/equipment/mount_state.dart';
 import 'package:openastroara/state/equipment/switch_state.dart';
 import 'package:openastroara/state/guider/guider_state.dart';
+import 'package:openastroara/state/imaging/live_view_state.dart';
 import 'package:openastroara/state/plan_edit_lost_state.dart';
 import 'package:openastroara/state/rig_prompts_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
@@ -51,6 +52,10 @@ class _Switches extends SwitchListNotifier {
 class _Camera extends CameraStatusNotifier {
   @override
   Future<CameraStatus?> build() async => null;
+  /// A read that does not come back.
+  var hangs = false;
+  @override
+  Future<void> refreshNow() => hangs ? Completer<void>().future : Future.value();
   void cooler({required bool dead, double sensorC = 12}) => state = AsyncData(
     CameraStatus.fromJson({
       'device_id': 'd',
@@ -447,6 +452,45 @@ void main() {
     camera.cooler(dead: true);
     await pumpEventQueue();
     expect(kinds(), [RigPromptKind.coolerNotResponding]);
+  });
+
+  test('Live View that the rig ended is told once, and goes when it runs again', () async {
+    await start();
+    camera.cooler(dead: false);
+    final ended = c.read(liveViewEndedProvider.notifier);
+    ended.set(true);
+    await pumpEventQueue();
+    expect(prompts(), [const RigPrompt(RigPromptKind.liveViewStopped)]);
+    close(prompts().single);
+    camera.cooler(dead: false, sensorC: 5);
+    await pumpEventQueue();
+    expect(prompts(), isEmpty);
+    ended.set(false);
+    ended.set(true);
+    await pumpEventQueue();
+    expect(kinds(), [RigPromptKind.liveViewStopped]);
+    ended.set(false);
+    await pumpEventQueue();
+    expect(prompts(), isEmpty);
+  });
+
+  test('Live View that ended with no camera says so, also once the camera is back', () async {
+    await start();
+    c.read(liveViewEndedProvider.notifier).set(true);
+    await pumpEventQueue();
+    const gone = RigPrompt(RigPromptKind.liveViewStopped, device: EquipmentDeviceType.camera);
+    expect(prompts(), [gone]);
+    camera.cooler(dead: false);
+    await pumpEventQueue();
+    expect(prompts(), [gone]);
+  });
+
+  test('a camera read that hangs does not keep back that Live View ended', () async {
+    await start();
+    camera.hangs = true;
+    c.read(liveViewEndedProvider.notifier).set(true);
+    await Future<void>.delayed(const Duration(milliseconds: 2200));
+    expect(kinds(), [RigPromptKind.liveViewStopped]);
   });
 
   test('a device that fails is one prompt however often it fails, and goes when it connects', () async {

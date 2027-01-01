@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:openastroara/l10n/app_localizations.dart';
 import 'package:openastroara/l10n/app_localizations_en.dart';
 import 'package:openastroara/l10n_delegates.dart';
+import 'package:openastroara/models/guider_live.dart';
 import 'package:openastroara/models/guider_status.dart';
 import 'package:openastroara/models/guiding_tune.dart';
 import 'package:openastroara/models/mount_status.dart';
@@ -11,10 +12,14 @@ import 'package:openastroara/services/equipment_device_api.dart';
 import 'package:openastroara/services/guiding_tune_api.dart';
 import 'package:openastroara/services/refusal.dart';
 import 'package:openastroara/state/equipment/mount_state.dart';
+import 'package:openastroara/state/equipment/live_reading.dart' show OldReading;
+import 'package:openastroara/state/guider/guider_live_state.dart';
 import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/state/guider/guiding_tune_state.dart';
 import 'package:openastroara/widgets/guider/guiding_step_card.dart';
 import 'package:openastroara/widgets/imaging/guider_advanced_dialog.dart';
+
+import '../../both_looks/fake_rig.dart' show onePixel;
 
 final _l10n = AppLocalizationsEn();
 
@@ -121,12 +126,22 @@ class _Guider extends GuiderStatusNotifier {
   });
 }
 
+/// The guide camera with a picture.
+class _Live extends GuiderLiveNotifier {
+  @override
+  GuiderLiveState build() => GuiderLiveState(
+    live: const GuiderLive(connected: true, appState: 'Calibrating', hasFrame: true),
+    frame: onePixel,
+  );
+}
+
 Future<_Api> _show(
   WidgetTester tester, {
   required bool standard,
   Size size = const Size(1280, 800),
   GuidingTune tune = _done,
   GuidingStepShow? show,
+  OldReading? pictureOld,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -137,6 +152,8 @@ Future<_Api> _show(
       overrides: [
         guidingTuneApiProvider.overrideWithValue(api),
         guiderStatusProvider.overrideWith(_Guider.new),
+        guiderLiveProvider.overrideWith(_Live.new),
+        guiderLiveOldProvider.overrideWithValue(pictureOld),
       ],
       child: MaterialApp(
         localizationsDelegates: appLocalizationsDelegates,
@@ -369,6 +386,20 @@ void main() {
       },
     );
   }
+
+  testWidgets('the guide picture of a running step is the LAST while the guider does not answer', (tester) async {
+    for (final old in [null, OldReading.readFailed]) {
+      await _show(
+        tester,
+        standard: false,
+        show: GuidingStepShow.all,
+        tune: const GuidingTune(state: 'calibrating', spot: GuidingTuneSpot(5.5, 3, 58, 170)),
+        pictureOld: old,
+      );
+      expect(find.text('LAST'), old == null ? findsNothing : findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
 
   testWidgets('the guided check shows the calibration and the guide graph with its RMS', (tester) async {
     await _show(

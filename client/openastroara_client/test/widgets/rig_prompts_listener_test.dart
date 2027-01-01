@@ -305,4 +305,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(dialog, findsNothing);
   });
+
+  testWidgets('Live View that stopped is a message with nothing to answer, told once', (tester) async {
+    await pump(tester);
+    prompts.now(const [RigPrompt(RigPromptKind.liveViewStopped, device: EquipmentDeviceType.camera)]);
+    await tester.pump();
+    await tester.pump();
+    expect(dialog, findsNothing);
+    expect(find.textContaining('Live View stopped. No camera is connected.'), findsOneWidget);
+    expect(c.read(rigPromptsProvider), isEmpty);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
+  });
 }

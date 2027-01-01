@@ -8,6 +8,7 @@ import '../../state/focus/bahtinov_focus_state.dart';
 import '../../theme/ara_colors.dart';
 import '../../theme/ara_metrics.dart';
 import '../../widgets/focus/bahtinov_focus_card.dart' show BahtinovPicture;
+import '../../widgets/imaging/picture_badge.dart';
 
 /// The screen-filling frame a Screen shows from its own camera: a pinch or the
 /// mouse wheel zooms it, a drag then moves it.
@@ -126,9 +127,13 @@ class _SimpleMaskFrameState extends ConsumerState<SimpleMaskFrame> {
 
 /// What a tap on the picture does, at its foot; nothing while it picks no star.
 class SimpleFrameHint extends StatelessWidget {
-  const SimpleFrameHint(this.text, {super.key});
+  const SimpleFrameHint(this.text, {super.key, this.last = false});
 
   final String text;
+
+  /// The picture is an old one: LAST stands here, as the strip at the top lies
+  /// over the picture's corner.
+  final bool last;
 
   @override
   Widget build(BuildContext context) {
@@ -143,7 +148,14 @@ class SimpleFrameHint extends StatelessWidget {
           horizontal: AraSpace.s12,
           vertical: AraSpace.s8,
         ),
-        child: Text(text, textAlign: TextAlign.center, style: kSimpleText),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: AraSpace.s4,
+          children: [
+            if (last) const PictureBadge(live: false),
+            Text(text, textAlign: TextAlign.center, style: kSimpleText),
+          ],
+        ),
       ),
     );
   }

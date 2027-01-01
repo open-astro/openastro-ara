@@ -4344,6 +4344,12 @@ abstract class AppLocalizations {
   /// **'The field would not solve. Check the sky and the exposure, then try again.'**
   String get rotateHintNoSolveDetail;
 
+  /// Under rotateHintNoSolve while the loop goes on: the advice of an earlier frame is old; count is 2 or more
+  ///
+  /// In en, this message translates to:
+  /// **'{count} frames in a row did not solve. Hold the camera still until one does, and check the sky and the exposure.'**
+  String rotateHintUnsolvedDetail(int count);
+
   /// Readout: waiting for the first frame
   ///
   /// In en, this message translates to:
@@ -6072,13 +6078,25 @@ abstract class AppLocalizations {
   /// **'Couldn\'t start Live View'**
   String get liveViewFailed;
 
+  /// Both looks: the rig ended Live View by itself; a pill in Simple, a passing message in Standard. refusalNoCamera follows when the camera is not there
+  ///
+  /// In en, this message translates to:
+  /// **'Live View stopped.'**
+  String get liveViewStopped;
+
+  /// Both looks, over the last live picture, as the reason in liveViewError: the rig has not answered for some seconds
+  ///
+  /// In en, this message translates to:
+  /// **'Your rig does not answer.'**
+  String get liveViewNoAnswer;
+
   /// Standard, Imaging tab, middle of the screen: before the first live picture
   ///
   /// In en, this message translates to:
   /// **'Starting Live View…'**
   String get liveViewStarting;
 
-  /// Standard, Imaging tab, over the live picture: the last picture failed
+  /// Both looks, over the last live picture: why no new one comes
   ///
   /// In en, this message translates to:
   /// **'Live View: {reason}'**
@@ -6198,7 +6216,7 @@ abstract class AppLocalizations {
   /// **'{seconds} s so far'**
   String captureSoFar(String seconds);
 
-  /// Full UI Smart Focus, Bahtinov mask and guide camera: tag on the last picture (quadro) after a stop. Capitals.
+  /// Smart Focus, Bahtinov mask, guide camera and Live View: tag on the last picture (quadro) after a stop. Capitals.
   ///
   /// In en, this message translates to:
   /// **'LAST'**

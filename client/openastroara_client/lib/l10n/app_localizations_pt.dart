@@ -2497,6 +2497,11 @@ class AppLocalizationsPt extends AppLocalizations {
       'The field would not solve. Check the sky and the exposure, then try again.';
 
   @override
+  String rotateHintUnsolvedDetail(int count) {
+    return '$count frames in a row did not solve. Hold the camera still until one does, and check the sky and the exposure.';
+  }
+
+  @override
   String get rotateHintSolving => 'Solving';
 
   @override
@@ -3569,6 +3574,12 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get liveViewFailed => 'Couldn\'t start Live View';
+
+  @override
+  String get liveViewStopped => 'Live View stopped.';
+
+  @override
+  String get liveViewNoAnswer => 'Your rig does not answer.';
 
   @override
   String get liveViewStarting => 'Starting Live View…';
@@ -17768,6 +17779,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'Não foi possível resolver o campo. Confira o céu e a exposição e tente de novo.';
 
   @override
+  String rotateHintUnsolvedDetail(int count) {
+    return '$count quadros seguidos sem solução. Mantenha a câmera parada até que um seja resolvido e confira o céu e a exposição.';
+  }
+
+  @override
   String get rotateHintSolving => 'Resolvendo';
 
   @override
@@ -18851,6 +18867,12 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get liveViewFailed => 'Não foi possível iniciar o Live View';
+
+  @override
+  String get liveViewStopped => 'O Live View parou.';
+
+  @override
+  String get liveViewNoAnswer => 'Seu setup não responde.';
 
   @override
   String get liveViewStarting => 'Iniciando o Live View…';

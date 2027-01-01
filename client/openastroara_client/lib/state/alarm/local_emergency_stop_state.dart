@@ -31,6 +31,9 @@ class EmergencyStopInFlight extends Notifier<bool> {
   /// Takes the last stop's failure off the screen.
   VoidCallback? _clearFailure;
 
+  /// The last stop did not reach the rig, or not all of it stopped.
+  bool get failed => _clearFailure != null;
+
   /// A new stop is sent: what the last one said of its failure is over.
   void begin() {
     _clearFailure?.call();

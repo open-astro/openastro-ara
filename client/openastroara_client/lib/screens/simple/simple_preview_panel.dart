@@ -21,6 +21,7 @@ import '../../state/settings/phd2_settings_state.dart';
 import '../../state/imaging/capture_progress_state.dart';
 import '../../state/imaging/exposure_state.dart';
 import '../../state/imaging/last_frame_state.dart';
+import '../../state/imaging/live_view_frame_state.dart' show liveViewOldProvider;
 import '../../state/imaging/live_view_state.dart';
 import '../../state/imaging/main_camera_state.dart';
 import '../../state/sequencer/sequence_list_state.dart';
@@ -2052,7 +2053,9 @@ class _SimpleStatusPillState extends ConsumerState<SimpleStatusPill>
   Widget build(BuildContext context) {
     final p = ref.watch(captureProgressProvider);
     final stopping = ref.watch(_stoppingProvider);
-    final looping = ref.watch(liveViewControllerProvider);
+    final looping =
+        ref.watch(liveViewControllerProvider) &&
+        ref.watch(liveViewOldProvider) == null;
     final run = ref.watch(sequenceRunStateProvider).value;
     // A scheduled plan waits on the rig: it says when it starts instead.
     final startAt = simpleStartAhead(

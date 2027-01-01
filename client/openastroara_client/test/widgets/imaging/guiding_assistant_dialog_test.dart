@@ -21,6 +21,7 @@ import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/guider/guider_live_state.dart';
 import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/state/guider/guiding_assistant_state.dart';
+import 'package:openastroara/state/ws/ws_providers.dart' show serverLinkUpProvider;
 import 'package:openastroara/widgets/imaging/guide_camera_panel.dart';
 import 'package:openastroara/widgets/imaging/guiding_assistant_dialog.dart';
 import '../../support/settings_values.dart';
@@ -154,12 +155,13 @@ class _Live implements GuiderLiveClient {
   GuiderCalibrationView calibration;
   final calls = <String>[];
   String? findStarRefusal;
+  bool silent = false;
   _Live(this.view, this.calibration);
   static final Uint8List _png = base64Decode(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
   );
   @override
-  Future<GuiderLive> getLive() async => view;
+  Future<GuiderLive> getLive() async => silent ? throw StateError('no answer') : view;
   @override
   Future<Uint8List?> getFrame() async => view.hasFrame ? _png : null;
   @override
@@ -219,6 +221,7 @@ Future<_Fake> _pump(
   _Profile? profile,
   _Live? live,
   double? polarCheck,
+  bool linkUp = true,
 }) async {
   fake ??= _Fake(status);
   live ??= _Live(_selected, _calibrated);
@@ -235,6 +238,7 @@ Future<_Fake> _pump(
         guidingAssistantApiFactoryProvider.overrideWithValue((_) => fake!),
         guiderLiveApiFactoryProvider.overrideWithValue((_) => live!),
         guiderStatusProvider.overrideWith(() => _GuiderAt(guider, guiderConnection)),
+        serverLinkUpProvider.overrideWithValue(linkUp),
         profileApiProvider.overrideWithValue(profile ?? _Profile()),
         if (polarCheck != null) lastPolarCheckProvider.overrideWith((ref) => polarCheck),
       ],
@@ -854,4 +858,35 @@ void main() {
       expect(find.textContaining('· applied'), findsNothing);
     },
   );
+
+  for (final (how, down) in [('with the link down', true), ('after four failed reads', false)]) {
+    testWidgets('$how the assistant picks no star and starts nothing, and its picture is the LAST', (t) async {
+      final live = _Live(_selected, _calibrated);
+      const idle = GuidingAssistantStatus(connected: true, state: 'idle');
+      await _pump(t, idle, live: live);
+      expect(find.text('LAST'), findsNothing);
+      if (down) {
+        await _pump(t, idle, live: live, linkUp: false);
+      } else {
+        live.silent = true;
+        for (var s = 0; s < 4; s++) {
+          await t.pump(const Duration(seconds: 1));
+        }
+      }
+      expect(find.text('LAST'), findsOneWidget);
+      expect(
+        _text(t, const Key('guiding-assistant-old')),
+        down ? 'Rig not connected' : 'Could not reach the guider. Check the connection and try again.',
+      );
+      expect(find.byKey(const Key('guiding-assistant-error')), findsNothing, reason: 'one reason, not two');
+      expect(find.byKey(const Key('guiding-assistant-headline')), findsNothing);
+      expect(startEnabled(t), isFalse);
+      expect(find.byKey(const Key('guiding-assistant-find-star')), findsNothing);
+      expect(find.byKey(const Key('ga-req-looping-ok')), findsNothing);
+      await t.tapAt(t.getCenter(find.byType(GuideCameraView)));
+      await t.pump();
+      expect(live.calls, isEmpty);
+      await t.pumpWidget(const SizedBox());
+    });
+  }
 }

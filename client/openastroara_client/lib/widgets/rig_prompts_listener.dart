@@ -62,9 +62,11 @@ Future<String?> answerRigPromptSwap(
 }
 
 /// Whether [p] shows in the full UI's dialog: the mount's Home question after
-/// a connect has its own banner in both looks (item L).
+/// a connect has its own banner in both looks (item L), and a Live View that
+/// stopped leaves nothing to decide, so it is a message that goes by itself.
 bool rigPromptInDialog(RigPrompt p) =>
-    p.kind != RigPromptKind.mountHomeOnConnect;
+    p.kind != RigPromptKind.mountHomeOnConnect &&
+    p.kind != RigPromptKind.liveViewStopped;
 
 /// The full UI's face of the rig's Prompts: one dialog over whatever tab shows, with every open [RigPrompt] and the
 /// buttons that help. It follows the rig while it is up and goes by itself
@@ -111,9 +113,23 @@ class _RigPromptsListenerState extends ConsumerState<RigPromptsListener> {
 
   void _soon() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _follow(ref.read(rigPromptsProvider).any(rigPromptInDialog));
+      if (!mounted) return;
+      _tellLiveView();
+      _follow(ref.read(rigPromptsProvider).any(rigPromptInDialog));
     });
     WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  void _tellLiveView() {
+    final l = context.l10n;
+    for (final p in ref.read(rigPromptsProvider)) {
+      if (p.kind != RigPromptKind.liveViewStopped) continue;
+      ref.read(rigPromptsProvider.notifier).close(p);
+      final words = p.device == null
+          ? l.liveViewStopped
+          : '${l.liveViewStopped} ${l.refusalNoCamera}';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(words)));
+    }
   }
 
   void _follow(bool open) {
@@ -294,7 +310,8 @@ class _RigPromptsDialogState extends ConsumerState<_RigPromptsDialog> {
         l.estopMissed(rigTimeText(l, p.at!)),
         const [],
       ),
-      // Item L — its own banner says it (MountHomeConnectBanner).
+      // Neither shows here ([rigPromptInDialog]).
+      RigPromptKind.liveViewStopped ||
       RigPromptKind.mountHomeOnConnect => ('', const []),
       RigPromptKind.deviceFailed => (
         l.simpleDeviceDidNotConnect(rigPromptDeviceName(l, p.device!)),

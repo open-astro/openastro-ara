@@ -27,6 +27,10 @@ class _FakeLiveViewClient implements LiveViewClient {
   final List<LiveFrame?> frames;
   int _i = 0;
   bool startThrows = false;
+  /// A slow link: a picture comes in so many parts, 1.5 s apart.
+  int partsPerFrame = 0;
+  /// The rest of the picture never comes.
+  bool hangs = false;
   _FakeLiveViewClient(this.frames);
   @override
   Future<void> start({required double exposureSec, int? gain, int binX = 2, int binY = 2}) async {
@@ -36,7 +40,12 @@ class _FakeLiveViewClient implements LiveViewClient {
   @override
   Future<void> stop() async => calls.add('stop');
   @override
-  Future<LiveFrame?> fetchFrame() async {
+  Future<LiveFrame?> fetchFrame({void Function()? onBytes}) async {
+    for (var part = 0; part < partsPerFrame; part++) {
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      onBytes?.call();
+    }
+    if (hangs) await Completer<void>().future;
     final f = _i < frames.length ? frames[_i] : frames.isEmpty ? null : frames.last;
     _i++;
     return f;
@@ -164,6 +173,37 @@ void main() {
     });
   });
 
+  test('the rig ended its loop: no longer active, the toggle off, told once, and it starts again', () {
+    fakeAsync((async) {
+      final frames = <LiveFrame?>[LiveFrame(jpegA, 1, 7), null];
+      final client = _FakeLiveViewClient(frames)..activeOnServer = true;
+      final c = _container(
+          _FakeSavedServerService(const [AraServer(hostname: 'h', port: 5555)]), client);
+      addTearDown(c.dispose);
+      c.read(savedServersProvider);
+      async.flushMicrotasks();
+      final ends = <bool>[];
+      c.listen(liveViewEndedProvider, (_, ended) => ends.add(ended));
+      c.read(liveViewFrameProvider);
+      async.flushMicrotasks();
+      // No picture and a loop that runs: a long exposure.
+      async.elapse(const Duration(seconds: 15));
+      expect(c.read(liveViewFrameProvider).active, isTrue);
+      expect(c.read(liveViewFrameProvider).silent, isFalse);
+      client.activeOnServer = false;
+      async.elapse(const Duration(seconds: 1));
+      expect(c.read(liveViewFrameProvider).active, isFalse);
+      expect(c.read(liveViewControllerProvider), isFalse);
+      final asked = client.calls.length;
+      async.elapse(const Duration(seconds: 10));
+      expect(client.calls, hasLength(asked), reason: 'nothing left to ask');
+      c.read(liveViewFrameProvider.notifier).start(exposureSec: 1);
+      async.flushMicrotasks();
+      expect(c.read(liveViewFrameProvider).active, isTrue);
+      expect(ends, [true, false]);
+    });
+  });
+
   test('a start failure surfaces the error and leaves the loop inactive', () async {
     final client = _FakeLiveViewClient(const [])..startThrows = true;
     final c = _container(
@@ -244,6 +284,47 @@ void main() {
         expect(r.c.read(liveViewFrameProvider).active, isFalse);
         expect(r.c.read(liveViewControllerProvider), isFalse);
       });
+    });
+  });
+
+  test('a picture that takes longer than 4 s to come in is live all the time; one that stands still is not', () {
+    fakeAsync((async) {
+      final client = _FakeLiveViewClient([for (var i = 1; i < 50; i++) LiveFrame(jpegA, i, 7)])
+        ..activeOnServer = true
+        ..partsPerFrame = 4;
+      final c = _container(
+          _FakeSavedServerService(const [AraServer(hostname: 'h', port: 5555)]), client);
+      addTearDown(c.dispose);
+      c.read(savedServersProvider);
+      async.flushMicrotasks();
+      final silent = <bool>[];
+      c.listen(liveViewFrameProvider, (_, s) => silent.add(s.silent));
+      c.read(liveViewFrameProvider);
+      async.elapse(const Duration(minutes: 1));
+      expect(c.read(liveViewFrameProvider).seq, greaterThan(8));
+      expect(silent, everyElement(isFalse));
+      client.hangs = true;
+      async.elapse(const Duration(seconds: 17));
+      expect(c.read(liveViewFrameProvider).silent, isTrue);
+    });
+  });
+
+  test('a loop that runs with no picture yet does not keep the picture of the one before', () {
+    fakeAsync((async) {
+      final frames = <LiveFrame?>[LiveFrame(jpegA, 1, 7)];
+      final client = _FakeLiveViewClient(frames)..activeOnServer = true;
+      final c = _container(
+          _FakeSavedServerService(const [AraServer(hostname: 'h', port: 5555)]), client);
+      addTearDown(c.dispose);
+      c.read(savedServersProvider);
+      async.flushMicrotasks();
+      c.read(liveViewFrameProvider);
+      async.elapse(const Duration(seconds: 1));
+      expect(c.read(liveViewFrameProvider).jpeg, jpegA);
+      frames.add(null);
+      async.elapse(const Duration(seconds: 1));
+      expect(c.read(liveViewFrameProvider).active, isTrue);
+      expect(c.read(liveViewFrameProvider).jpeg, isNull);
     });
   });
 }

@@ -39,10 +39,13 @@ import '../../support/real_fonts.dart';
 /// Serves one live view; records the actions.
 class _FakeLive implements GuiderLiveClient {
   GuiderLive view;
+  bool silent = false;
+  bool refuses = false;
   final calls = <String>[];
   _FakeLive(this.view);
   @override
-  Future<GuiderLive> getLive() async => view;
+  Future<GuiderLive> getLive() async =>
+      silent ? throw StateError('no answer') : view;
   // A real 1×1 PNG: Image.memory decodes it, so the overlay and tap layers mount.
   static final Uint8List _png = base64Decode(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
@@ -57,7 +60,7 @@ class _FakeLive implements GuiderLiveClient {
   Future<void> selectStar(double x, double y) async =>
       calls.add('select $x $y');
   @override
-  Future<void> deselectStar() async => calls.add('deselect');
+  Future<void> deselectStar() async => refuses ? throw StateError('no usable star') : calls.add('deselect');
   @override
   Future<void> findStar() async {}
   GuiderCalibrationView calibration = const GuiderCalibrationView(
@@ -156,6 +159,7 @@ Future<void> _pumpPanel(
   _FakeGuider? guider,
   SequenceRunStateNotifier Function() run = _IdleRun.new,
   bool guidingStepRuns = false,
+  bool linkUp = true,
   Locale? locale,
   Widget home = const Scaffold(
     body: SizedBox(width: 1000, height: 600, child: GuideCameraPanel()),
@@ -166,6 +170,7 @@ Future<void> _pumpPanel(
       overrides: [
         sequenceRunStateProvider.overrideWith(run),
         rigCameraTakingFramesProvider.overrideWithValue(false),
+        serverLinkUpProvider.overrideWithValue(linkUp),
         activeServerProvider.overrideWithValue(
           const AraServer(hostname: 'localhost', port: 5555),
         ),
@@ -175,7 +180,6 @@ Future<void> _pumpPanel(
         ),
         // A start listens for its outcome event (#1664): no socket in a test.
         wsEventsProvider.overrideWith((ref) => const Stream<WsEvent>.empty()),
-        serverLinkUpProvider.overrideWithValue(true),
         guidingAssistantApiFactoryProvider.overrideWithValue(
           (_) => _FakeAssistant(),
         ),
@@ -204,9 +208,9 @@ class _Tune extends GuidingTuneNotifier {
   );
 }
 
-GuiderLive _looping() => GuiderLive.fromJson({
+GuiderLive _looping([String app = 'Looping']) => GuiderLive.fromJson({
   'connected': true,
-  'app_state': 'Looping',
+  'app_state': app,
   'frame_width': 1280,
   'frame_height': 960,
   'lock_x': 640.0,
@@ -241,6 +245,96 @@ class _IdleRun extends SequenceRunStateNotifier {
 
 void main() {
   setUpAll(loadRealFonts);
+
+  for (final (how, down) in [('with the link down', true), ('after four failed reads', false)]) {
+    testWidgets('$how the guide camera shows no old guiding, and its Stop works', (t) async {
+      final fake = _FakeLive(GuiderLive.fromJson({'connected': true, 'app_state': 'Guiding', 'snr': 42.0}));
+      Text summary() => t.widget<Text>(find.byKey(const Key('guide-camera-summary')));
+      await _pumpPanel(t, fake);
+      expect(summary().data, 'Guiding · SNR 42');
+      if (down) {
+        await t.pumpWidget(const SizedBox());
+        await _pumpPanel(t, fake, linkUp: false);
+      } else {
+        fake.silent = true;
+        await t.pump(const Duration(seconds: 1));
+        await t.pump(const Duration(seconds: 1));
+        await t.pump(const Duration(seconds: 1));
+        expect(summary().data, 'Guiding · SNR 42', reason: 'a blip changes nothing');
+        await t.pump(const Duration(seconds: 1));
+      }
+      expect(find.byKey(const Key('guide-camera-summary')), findsNothing);
+      final why = t.widget<Text>(find.byKey(const Key('guide-camera-hint')));
+      expect(why.data, down ? 'Rig not connected' : 'Could not reach the guider. Check the connection and try again.');
+      expect(why.style!.color, AraColors.textSecondary);
+      await t.tap(find.text('Stop guiding'));
+      await t.pump();
+      expect(fake.calls, ['stop']);
+      fake.silent = false;
+      await t.pump(const Duration(seconds: 1));
+      if (!down) expect(summary().data, 'Guiding · SNR 42');
+      await t.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('$how the guide camera offers no command but Stop, and its picture is the LAST', (t) async {
+      for (final app in ['Stopped', 'Selected']) {
+        final fake = _FakeLive(_looping(app));
+        VoidCallback? press(String label) => t
+            .widget<ButtonStyleButton>(
+              find.ancestor(of: find.text(label), matching: find.bySubtype<ButtonStyleButton>()),
+            )
+            .onPressed;
+        VoidCallback? chip() => t.widget<ActionChip>(find.byKey(const Key('guide-camera-multistar'))).onPressed;
+        await _pumpPanel(t, fake);
+        expect(find.text('LAST'), findsNothing);
+        for (final on in [
+          press(app == 'Stopped' ? 'Loop' : 'Stop'),
+          press('Guide'),
+          press('Deselect star'),
+          press('Clear calibration'),
+          chip(),
+        ]) {
+          expect(on, isNotNull, reason: app);
+        }
+        if (down) {
+          await t.pumpWidget(const SizedBox());
+          await _pumpPanel(t, fake, linkUp: false);
+        } else {
+          fake.silent = true;
+          // A stopped guider is read every 3 s.
+          for (var s = 0; s < 12; s++) {
+            await t.pump(const Duration(seconds: 1));
+          }
+        }
+        expect(find.text('LAST'), findsOneWidget);
+        for (final off in [press('Loop'), press('Guide'), press('Deselect star'), press('Clear calibration'), chip()]) {
+          expect(off, isNull, reason: app);
+        }
+        await t.tapAt(t.getCenter(find.byType(GuideCameraView)));
+        await t.pump();
+        expect(fake.calls, isEmpty);
+        expect(press('Stop'), app == 'Stopped' ? isNull : isNotNull);
+        await t.pumpWidget(const SizedBox());
+      }
+    });
+  }
+
+  testWidgets('a command refused before the guider went silent does not hide why the picture is old', (t) async {
+    final fake = _FakeLive(_looping())..refuses = true;
+    await _pumpPanel(t, fake);
+    await t.tap(find.text('Deselect star'));
+    await t.pump();
+    fake.silent = true;
+    for (var s = 0; s < 5; s++) {
+      await t.pump(const Duration(seconds: 1));
+    }
+    final why = t.widget<Text>(find.byKey(const Key('guide-camera-hint')));
+    expect(why.data, 'Could not reach the guider. Check the connection and try again.');
+    expect(why.style!.color, AraColors.textSecondary);
+    final refused = t.widget<Text>(find.textContaining('no usable star'));
+    expect(refused.style!.color, AraColors.accentError);
+    await t.pumpWidget(const SizedBox());
+  });
 
   testWidgets('a paused run shows the line and Resume; Clear calibration and Guide work (#1589)', (t) async {
     final fake = _FakeLive(GuiderLive.fromJson({'connected': true, 'app_state': 'Stopped'}));
@@ -381,6 +475,7 @@ void main() {
             activeServerProvider.overrideWithValue(
               const AraServer(hostname: 'localhost', port: 5555),
             ),
+            serverLinkUpProvider.overrideWithValue(true),
             guiderLiveApiFactoryProvider.overrideWithValue((_) => fake),
             guidingTuneProvider.overrideWith(() => _Tune(false)),
             guiderAdvancedApiFactoryProvider.overrideWithValue((_) => adv),
@@ -491,6 +586,7 @@ void main() {
           activeServerProvider.overrideWithValue(
             const AraServer(hostname: 'localhost', port: 5555),
           ),
+          serverLinkUpProvider.overrideWithValue(true),
           guiderLiveApiFactoryProvider.overrideWithValue((_) => fake),
           guidingTuneProvider.overrideWith(() => _Tune(false)),
           guiderAdvancedApiFactoryProvider.overrideWithValue((_) => adv),
@@ -532,6 +628,7 @@ void main() {
           activeServerProvider.overrideWithValue(
             const AraServer(hostname: 'localhost', port: 5555),
           ),
+          serverLinkUpProvider.overrideWithValue(true),
           guiderLiveApiFactoryProvider.overrideWithValue((_) => fake),
           guidingTuneProvider.overrideWith(() => _Tune(false)),
           guiderAdvancedApiFactoryProvider.overrideWithValue((_) => adv),
@@ -567,6 +664,7 @@ void main() {
           activeServerProvider.overrideWithValue(
             const AraServer(hostname: 'localhost', port: 5555),
           ),
+          serverLinkUpProvider.overrideWithValue(true),
           guiderLiveApiFactoryProvider.overrideWithValue((_) => fake),
           guidingTuneProvider.overrideWith(() => _Tune(false)),
         ],
@@ -697,10 +795,10 @@ void main() {
             activeServerProvider.overrideWithValue(
               const AraServer(hostname: 'localhost', port: 5555),
             ),
+            serverLinkUpProvider.overrideWithValue(true),
             guiderLiveApiFactoryProvider.overrideWithValue((_) => fake),
             guiderApiFactoryProvider.overrideWithValue((_) => _FakeGuider()),
             wsEventsProvider.overrideWith((ref) => const Stream<WsEvent>.empty()),
-            serverLinkUpProvider.overrideWithValue(true),
             guidingTuneProvider.overrideWith(() => _Tune(false)),
           ],
           child: const MaterialApp(
@@ -818,6 +916,7 @@ void main() {
           activeServerProvider.overrideWithValue(
             const AraServer(hostname: 'localhost', port: 5555),
           ),
+          serverLinkUpProvider.overrideWithValue(true),
           guiderLiveApiFactoryProvider.overrideWithValue((_) => fake),
           guidingTuneProvider.overrideWith(() => _Tune(false)),
         ],
@@ -850,6 +949,7 @@ void main() {
           activeServerProvider.overrideWithValue(
             const AraServer(hostname: 'localhost', port: 5555),
           ),
+          serverLinkUpProvider.overrideWithValue(true),
           guiderLiveApiFactoryProvider.overrideWithValue((_) => fake),
           guidingTuneProvider.overrideWith(() => _Tune(false)),
         ],

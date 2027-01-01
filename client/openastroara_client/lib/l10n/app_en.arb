@@ -3121,6 +3121,8 @@
   "@rotateHintNoSolve": {"description": "Readout: the frame could not be plate-solved"},
   "rotateHintNoSolveDetail": "The field would not solve. Check the sky and the exposure, then try again.",
   "@rotateHintNoSolveDetail": {"description": "Under rotateHintNoSolve"},
+  "rotateHintUnsolvedDetail": "{count} frames in a row did not solve. Hold the camera still until one does, and check the sky and the exposure.",
+  "@rotateHintUnsolvedDetail": {"description": "Under rotateHintNoSolve while the loop goes on: the advice of an earlier frame is old; count is 2 or more", "placeholders": {"count": {"type": "int"}}},
   "rotateHintSolving": "Solving",
   "@rotateHintSolving": {"description": "Readout: waiting for the first frame"},
   "rotateHintSolvingDetail": "The first frame is on its way.",
@@ -4427,13 +4429,21 @@
   "@liveViewFailed": {
     "description": "Imaging, both looks: title of a message; the reason follows"
   },
+  "liveViewStopped": "Live View stopped.",
+  "@liveViewStopped": {
+    "description": "Both looks: the rig ended Live View by itself; a pill in Simple, a passing message in Standard. refusalNoCamera follows when the camera is not there"
+  },
+  "liveViewNoAnswer": "Your rig does not answer.",
+  "@liveViewNoAnswer": {
+    "description": "Both looks, over the last live picture, as the reason in liveViewError: the rig has not answered for some seconds"
+  },
   "liveViewStarting": "Starting Live View…",
   "@liveViewStarting": {
     "description": "Standard, Imaging tab, middle of the screen: before the first live picture"
   },
   "liveViewError": "Live View: {reason}",
   "@liveViewError": {
-    "description": "Standard, Imaging tab, over the live picture: the last picture failed",
+    "description": "Both looks, over the last live picture: why no new one comes",
     "placeholders": {
       "reason": {
         "type": "String"
@@ -4551,7 +4561,7 @@
   },
   "focusBadgeLast": "LAST",
   "@focusBadgeLast": {
-    "description": "Full UI Smart Focus, Bahtinov mask and guide camera: tag on the last picture (quadro) after a stop. Capitals."
+    "description": "Smart Focus, Bahtinov mask, guide camera and Live View: tag on the last picture (quadro) after a stop. Capitals."
   },
   "focusFrameAt": "at {position}",
   "@focusFrameAt": {

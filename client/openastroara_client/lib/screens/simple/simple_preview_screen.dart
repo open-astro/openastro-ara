@@ -11,6 +11,8 @@ import '../../state/guider/guider_state.dart';
 import '../../state/imaging/capture_progress_state.dart';
 import '../../state/simple_preflight_state.dart';
 import '../../state/simple_messages_state.dart';
+import '../../state/settings/equipment_connection_state.dart' show EquipmentDeviceType;
+import '../../widgets/equipment/old_reading_text.dart';
 import '../../widgets/imaging/guide_camera_panel.dart' show GuideCameraView, GuideMarksPainter;
 import 'companion_portrait_shell.dart' show simpleSideways;
 import 'simple_focus_frame.dart';
@@ -76,7 +78,7 @@ class SimplePreviewScreen extends SimpleScreen {
         : const SimpleGuideStarFrame(key: Key('simple-focus-frame'));
   }
 
-  /// What a tap on the guide picture does.
+  /// What a tap on the guide picture does, or why the picture is old.
   @override
   Widget? frameCaption(WidgetRef ref) {
     if (!simplePreviewGuide(ref) ||
@@ -84,11 +86,15 @@ class SimplePreviewScreen extends SimpleScreen {
       return null;
     }
     final live = ref.watch(guiderLiveProvider.select((l) => l.live));
+    final old = ref.watch(guiderLiveOldProvider);
     return live.connected && live.hasFrameSize
         ? Builder(
             builder: (context) => SimpleFrameHint(
               key: const Key('simple-guide-star-hint'),
-              live.hasLock
+              last: old != null,
+              old != null
+                  ? oldReadingText(context.l10n, old, EquipmentDeviceType.guider)
+                  : live.hasLock
                   ? context.l10n.previewStarPicked
                   : context.l10n.previewStarPick,
             ),
@@ -111,11 +117,12 @@ class SimpleGuideStarFrame extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(guiderLiveProvider);
     final live = s.live;
+    final old = ref.watch(guiderLiveOldProvider) != null;
     return LayoutBuilder(
       builder: (context, box) => GuideCameraView(
         frame: s.frame,
         live: live,
-        onTap: !live.connected || !SimpleStarTaps.of(context)
+        onTap: old || !live.connected || !SimpleStarTaps.of(context)
             ? null
             : (x, y) {
                 final scale = GuideMarksPainter.scaleFor(
