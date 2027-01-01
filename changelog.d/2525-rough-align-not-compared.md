@@ -1,0 +1,2 @@
+### Fixed (guiding)
+- **The polar error from guiding is no longer compared with a rough Polar Align result** (guiding, #2525): a result like 19′ ± 13′ covers almost any figure, so Ara always found that the two agree. When the uncertainty of the result is above 2′ and above half of the result, Ara now gives no verdict, and the tooltip on the guiding strip says that the result is too rough to compare with. The newest result counts, also when it comes from the repeat test.

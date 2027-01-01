@@ -296,5 +296,16 @@ namespace OpenAstroAra.Test {
             Assert.That(GuiderService.AboveAlign(5.0, 0.5, Align(0.2, 2.5)), Is.False);
             Assert.That(GuiderService.AboveAlign(5.0, 0.5, Align(0.2, null)), Is.True);
         }
+
+        [TestCase(19.43, 13.04, true)]  // the 2026-12-31 result: twice its 1σ covers every figure up to 45′
+        [TestCase(0.2, 2.5, true)]
+        [TestCase(0.2, 1.1, false)]     // small, but sure enough to contradict a figure of a few arcminutes
+        [TestCase(4.54, 0.12, false)]
+        [TestCase(60.0, 20.0, false)]   // a large error known to a third of itself
+        [TestCase(5.0, null, false)]    // an older row: the fixed margin stands in
+        public void A_polar_align_result_is_too_rough_to_compare_past_2_arcmin_and_half_of_itself(double error, double? sigma, bool tooRough) {
+            Assert.That(GuiderService.AlignTooRough(new PolarAlignmentRecord(DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, error, null, null, 1, "checked",
+                FinalSigmaArcmin: sigma)), Is.EqualTo(tooRough));
+        }
     }
 }

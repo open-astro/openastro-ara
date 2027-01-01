@@ -4151,3 +4151,19 @@ What the daemon cannot see: another program that disconnects the mount in the br
 **Spec ref:** `Services/PaResidualEstimator.cs` (`QuietStretches`, `Fit`), `Services/PaResidualTracker.cs`, `Services/GuiderService.PaResidual.cs`, `Services/SqlitePaResidualLog.cs`; client `lib/widgets/imaging/polar_error_rating.dart`, `lib/screens/library/image_library_screen.dart`.
 
 **Related:** #2524, #1311, #1731, #2072, #2525; tests `PaResidualEstimatorTest`, `PaResidualTrackerTest`, `SqlitePaResidualLogTest`.
+
+---
+
+## 2026-12-31 — A rough Polar Align result gives no `above_align` (#2525)
+
+**Endpoint(s) or area:** `PaResidualDto.above_align` (`guider.pa_residual`, `runtime.pa_residual`, `GET /api/v1/equipment/guider/pa-residuals`).
+
+**Decision:** `above_align` is absent when `align_sigma_arcmin` is above 2′ and above half of `align_error_arcmin`. `reliable` then depends on the figure's own uncertainty only. `align_error_arcmin` and `align_sigma_arcmin` are still sent.
+
+**Reasoning:** the limit is twice the combined 1σ. With a result of 19.43′ ± 13.04′ it passed every figure up to 45′, so `above_align: false` said nothing.
+
+**Compatibility:** the field could be absent before. An older app applies the same limit itself, and shows no disagreement in most of these cases.
+
+**Spec ref:** `Services/GuiderService.PaResidual.cs` (`AlignTooRough`); client `lib/models/pa_residual.dart` (`alignTooRough`).
+
+**Related:** #2525, #2524, #2072; tests `GuiderFakeIntegrationTest`, `PolarAlignServiceTest`, `pa_residual_test`.

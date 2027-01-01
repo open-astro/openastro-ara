@@ -71,6 +71,13 @@ public sealed partial class GuiderService {
             : paErrorMinArcmin - 2 * uncertaintyArcmin > alignError + AlignDisagreementMarginArcmin;
     }
 
+    /// <summary>#2525 — the Polar Align result is too rough to compare with: its 1σ is above 2′ and above half the result.
+    /// Its error bar would cover almost any figure, so "they agree" would mean nothing.</summary>
+    internal static bool AlignTooRough(PolarAlignmentRecord align) {
+        ArgumentNullException.ThrowIfNull(align);
+        return align.FinalSigmaArcmin > Math.Max(AlignDisagreementMarginArcmin, 0.5 * (align.FinalErrorArcmin ?? 0.0));
+    }
+
     private readonly object _paGate = new();
     private PaResidualTracker _paTracker = new();
     private PaResidualDto? _paCurrent;  // what GET shows; null = nothing measured yet
@@ -276,8 +283,8 @@ public sealed partial class GuiderService {
                     : await PolarAlignmentLog.GetLatestMeasuredAsync(now - AlignComparisonWindow, CancellationToken.None).ConfigureAwait(false);
                 // #1731 / #2072: the lower bound cannot exceed the total error Polar Align measured; past their combined
                 // uncertainty the two disagree. The mount shifted since the alignment, the guide scope bends, or the alignment
-                // itself was wrong. Nothing here tells them apart.
-                bool? aboveAlign = align is null ? null : AboveAlign(f.PaErrorMinArcmin, f.UncertaintyArcmin, align);
+                // itself was wrong. Nothing here tells them apart. A rough Align result gives no verdict (#2525).
+                bool? aboveAlign = align is null || AlignTooRough(align) ? null : AboveAlign(f.PaErrorMinArcmin, f.UncertaintyArcmin, align);
                 result = started with {
                     Status = "done",
                     CompletedUtc = now,
