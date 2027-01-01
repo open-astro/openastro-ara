@@ -40,13 +40,16 @@ class PreflightChecklistNotifier extends AsyncNotifier<PreflightChecklist?> {
     final server = ref.watch(activeServerProvider);
     if (server == null) return null;
     // The alarm sound saved anew, here or on another device: read it again.
+    // Compared with the switch last seen: an answer on its way may be old. Not
+    // seen yet: with what the checklist says.
+    bool? saved() =>
+        ref.read(notificationsSettingsProvider.notifier).saved?.soundAlert;
+    var sound = saved();
     ref.listen(notificationsSettingsProvider, (_, _) {
-      final saved = ref
-          .read(notificationsSettingsProvider.notifier)
-          .saved
-          ?.soundAlert;
-      final read = state.value?.alarmSoundEnabled;
-      if (saved != null && read != null && saved != read) ref.invalidateSelf();
+      final now = saved();
+      final before = sound ?? state.value?.alarmSoundEnabled;
+      sound = now ?? sound;
+      if (before != null && now != null && now != before) ref.invalidateSelf();
     });
     final api = ref.read(preflightApiFactoryProvider)(server);
     try {

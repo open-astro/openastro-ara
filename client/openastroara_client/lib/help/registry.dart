@@ -2672,9 +2672,10 @@ const Map<String, Help> helpRegistry = {
         'open on that device, with the volume up, which Ara does not check. A phone or tablet must keep the '
         'screen on; a computer must stay awake.\n\n'
         'After dark, with a sequence running, Ara shows this once per night. "All good — let me go to bed" '
-        'or "Adjust" answers it on this device, and it stays here with Refresh. With a failure, a warning or an '
-        'alarm that cannot ring, Ara does not call the night good: the button then says "I know — let me go to '
-        'bed". You can still go on.',
+        'or "Adjust" answers it on this device, and it stays here with Refresh. With a failure, a '
+        'warning, an item that Ara could not read or an alarm that cannot ring, Ara does not call the night good: '
+        'the button then says "I know — let me go to bed". You can still go on. Simple Mode\'s message has only '
+        'the button "Got it — let me go to bed".',
     relatedSettings: ['safety.policies.unattended_window_start', 'session.notifications.alarm_tone'],
   ),
 };

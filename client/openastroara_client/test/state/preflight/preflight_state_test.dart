@@ -58,6 +58,35 @@ class _Api extends PreflightApi {
   void close() {}
 }
 
+/// Answers with the alarm sound of the moment it was asked, once let go.
+class _HeldApi extends PreflightApi {
+  _HeldApi() : super(AraServer(hostname: 'h', port: 1));
+  bool rig = true;
+
+  /// What a rig that reads another switch says.
+  bool? always;
+  int calls = 0;
+  final held = <void Function()>[];
+
+  @override
+  Future<PreflightChecklist?> fetchToday() {
+    calls++;
+    final answer = Completer<PreflightChecklist?>();
+    final night = PreflightChecklist(
+      generatedUtc: DateTime.utc(2026),
+      items: const [],
+      alarmDevice: 'phone',
+      alarmSoundEnabled: always ?? rig,
+      allGood: true,
+    );
+    held.add(() => answer.complete(night));
+    return answer.future;
+  }
+
+  @override
+  void close() {}
+}
+
 const belen = TestSiteSettings(
   siteName: 'Belen',
   latitudeDeg: 34.66,
@@ -327,6 +356,81 @@ void main() {
     expect(api.calls, 3);
     await rigSays(true);
     expect(api.calls, 4);
+  });
+
+  group('a checklist read while the alarm sound is saved (#2467)', () {
+    late _HeldApi api;
+    late ProviderContainer c;
+    setUp(() {
+      api = _HeldApi();
+      c = ProviderContainer(
+        overrides: [
+          activeServerProvider.overrideWithValue(
+            AraServer(hostname: 'h', port: 1),
+          ),
+          preflightApiFactoryProvider.overrideWithValue((_) => api),
+        ],
+      );
+      addTearDown(c.dispose);
+    });
+    Future<void> save(bool sound) async {
+      api.rig = sound;
+      await loadSection(c, notificationsSettingsProvider, 'notifications', {
+        ...rigDefaults['notifications']!,
+        'sound_alert': sound,
+      });
+      await pumpEventQueue();
+    }
+
+    Future<void> answerAll() async {
+      while (api.held.isNotEmpty) {
+        api.held.removeAt(0)();
+        await pumpEventQueue();
+      }
+    }
+
+    bool? shown() =>
+        c.read(preflightChecklistProvider).value?.alarmSoundEnabled;
+
+    for (final first in [true, false]) {
+      test('switched and back during the read again, from $first', () async {
+        await save(first);
+        c.listen(preflightChecklistProvider, (_, _) {});
+        await pumpEventQueue();
+        await answerAll();
+        expect(shown(), first);
+        await save(!first);
+        await save(first);
+        await answerAll();
+        expect(shown(), first);
+      });
+
+      test('switched during the first read, from $first', () async {
+        await save(first);
+        c.listen(preflightChecklistProvider, (_, _) {});
+        await pumpEventQueue();
+        await save(!first);
+        await answerAll();
+        expect(shown(), !first);
+      });
+    }
+
+    test('another setting does not read it again, also when an old rig never agrees', () async {
+      api.always = true;
+      await save(false);
+      c.listen(preflightChecklistProvider, (_, _) {});
+      await pumpEventQueue();
+      await answerAll();
+      final reads = api.calls;
+      for (var i = 0; i < 10; i++) {
+        c
+            .read(notificationsSettingsProvider.notifier)
+            .setOnSafetyEvent(i.isEven);
+        await pumpEventQueue();
+        await answerAll();
+      }
+      expect(api.calls, reads);
+    });
   });
 
   test('#1138 no active server → null without touching the API', () async {

@@ -523,6 +523,7 @@ const _otherPages = <String, List<String>>{
   ],
   'setup.presleep': [
     'lib/widgets/preflight/pre_sleep_check.dart',
+    'lib/widgets/preflight_checklist_listener.dart',
   ],
 };
 
@@ -582,7 +583,14 @@ const _named = <String, List<String>>{
     'rotateDone', //
     'rotateHintApproved', 'rotateHintNotQuite',
   ],
-  'setup.presleep': ['preSleepBed', 'preSleepBedAnyway', 'preSleepAdjust', 'preSleepRefresh'],
+  'setup.presleep': [
+    'preSleepBed',
+    'preSleepBedAnyway',
+    'preSleepAdjust',
+    'preSleepRefresh',
+    'shellSimpleMode',
+    'shellBedtimeAnswer',
+  ],
   'profile.rig.rotator_limits': ['rotatorReverseDirection'],
   'timesync.client_gps.enabled': ['wizardBasicsFillGps'],
   'safety.site.permanent_pier': ['shellModePreflight', 'shellSimpleMode'],

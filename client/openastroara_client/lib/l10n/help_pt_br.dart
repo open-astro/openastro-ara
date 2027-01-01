@@ -1226,7 +1226,8 @@ Map<String, HelpWords> _helpPtBr(AppLocalizations w) => {
         'ligada; um computador não pode suspender.\n\n'
         'Depois de escurecer, com uma sequência em execução, o Ara mostra isto uma vez por noite; '
         '"${w.preSleepBed}" ou "${w.preSleepAdjust}" responde neste aparelho, e a lista continua aqui, com '
-        '${w.preSleepRefresh}. Com uma falha, um aviso ou um alarme que não pode tocar, o Ara não diz que está '
-        'tudo certo: o botão passa a dizer "${w.preSleepBedAnyway}". Você ainda pode continuar.',
+        '${w.preSleepRefresh}. Com uma falha, um aviso, um item que o Ara não conseguiu ler ou um alarme '
+        'que não pode tocar, o Ara não diz que está tudo certo: o botão passa a dizer "${w.preSleepBedAnyway}". '
+        'Você ainda pode continuar. A mensagem do ${w.shellSimpleMode} tem só o botão "${w.shellBedtimeAnswer}".',
   ),
 };
