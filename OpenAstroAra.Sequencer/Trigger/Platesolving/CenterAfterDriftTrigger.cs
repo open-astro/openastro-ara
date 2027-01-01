@@ -217,7 +217,7 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
                 }
             }
 
-            var goTo = nextItem is ParallelContainer together ? together.GetItemsSnapshot().FirstOrDefault(item => item is ISkyTargetStep) : nextItem;
+            var goTo = nextItem is ParallelContainer together ? together.GetItemsSnapshot().FirstOrDefault(item => item is ISkyTargetStep && item.Status != SequenceEntityStatus.DISABLED) : nextItem;
             if (goTo is ISkyTargetStep step && BlockTarget.Find(step) is { } target) {
                 mountAt = target;
             }
@@ -232,7 +232,7 @@ namespace OpenAstroAra.Sequencer.Trigger.Platesolving {
                 }
             }
             var drift = LastDistanceArcMinutes;
-            // Without a place now (a slew to a flat panel since), the drift from the place before counts no more.
+            // Without a place now (a move to an altitude and azimuth since), the drift from the place before counts no more.
             if (drift >= DistanceArcMinutes && place is not null) {
                 Logger.Info(string.Create(CultureInfo.InvariantCulture, $"Drift exceeded threshold: {drift:0.##} / {DistanceArcMinutes:0.##} arc minutes"));
                 if (!IsVetoedByImminentMeridianFlip(nextItem)) {

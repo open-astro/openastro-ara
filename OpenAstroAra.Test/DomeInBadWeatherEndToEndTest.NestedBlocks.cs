@@ -13,6 +13,7 @@
 using Moq;
 using NUnit.Framework;
 using OpenAstroAra.Astrometry;
+using OpenAstroAra.Core.Enums;
 using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
@@ -282,8 +283,83 @@ namespace OpenAstroAra.Test {
             Assert.That(sky.LightsOf("outer"), Is.EqualTo(Enumerable.Repeat(OuterRa, 8)));
         }
 
+        private static SequentialContainer Set(params ISequenceItem[] steps) {
+            var set = new SequentialContainer();
+            foreach (var step in steps) {
+                set.Add(step);
+            }
+            return set;
+        }
+
+        // In each round after the first one the mount is still where the go-to of the round before sent it, so there is nothing to do.
+        [TestCase("the block repeats, go-to in a set, after a typed go-to")]
+        [TestCase("the block repeats, go-to in a set")]
+        [TestCase("the block around it repeats, the trigger on the block")]
+        [TestCase("the block around it repeats, the trigger on that one")]
+        [TestCase("the block around it repeats, typed coordinates")]
+        public async Task Center_After_Drift_leaves_the_mount_for_lights_before_the_go_to_of_the_next_round(string plan) {
+            var sky = new Sky();
+            var typed = sky.GoTo();
+            (typed.Inherited, typed.Coordinates) = (false, At(OuterRa));
+            var goTo = sky.GoTo();
+            if (plan.EndsWith("typed coordinates", StringComparison.Ordinal)) {
+                (goTo.Inherited, goTo.Coordinates) = (false, At(TypedRa));
+            }
+            DeepSkyObjectContainer InASet() => Repeat(3, Block(InnerRa, Set([.. sky.LightsIn("before", 3), goTo]), sky.LightsIn("after", 1)[0]));
+            DeepSkyObjectContainer Direct() => Block(InnerRa, [.. sky.LightsIn("before", 1), goTo, .. sky.LightsIn("after", 2)]);
+            DeepSkyObjectContainer inner;
+            SequenceRootContainer night;
+            if (plan.StartsWith("the block repeats", StringComparison.Ordinal)) {
+                inner = InASet();
+                night = plan.EndsWith("typed go-to", StringComparison.Ordinal) ? Night() : Night(Block(OuterRa, sky.GoTo(), inner));
+                if (inner.Parent is null) {
+                    night.Add(typed);
+                    night.Add(inner);
+                }
+            } else {
+                inner = Direct();
+                night = Night(Repeat(3, Block(OuterRa, inner)));
+            }
+
+            await sky.RunAsync(plan.EndsWith("on that one", StringComparison.Ordinal) ? inner.Parent! : inner, night);
+
+            Assert.That(sky.LightsOf("before"), Is.Not.Empty);
+            Assert.That(sky.Recentered, Is.Empty);
+        }
+
+        [Test]
+        public async Task Center_After_Drift_keeps_the_block_on_its_target_when_a_round_ends_before_its_go_to([Values(1, 2, 3)] int cutRound) {
+            var sky = new Sky();
+            var round = 0;
+            SequentialContainer set = null!;
+            set = Set(new WatchedLight(() => {
+                if (++round == cutRound) {
+                    _ = set.Interrupt();
+                }
+            }, () => true), sky.GoTo());
+            var night = Night(Block(OuterRa, [sky.GoTo(), .. sky.LightsIn("before", 3)]), Repeat(3, Block(InnerRa, [set, .. sky.LightsIn("after", 2)])));
+
+            await sky.RunAsync(night, night);
+
+            Assert.That(sky.LightsOf("after"), Is.EqualTo(Enumerable.Repeat(InnerRa, 6)));
+        }
+
+        [Test]
+        public async Task Center_After_Drift_does_not_look_at_a_disabled_go_to_in_a_parallel_block() {
+            var sky = new Sky();
+            var off = sky.GoTo();
+            (off.Inherited, off.Coordinates, off.Status) = (false, At(TypedRa), SequenceEntityStatus.DISABLED);
+            var together = new ParallelContainer();
+            together.Add(off);
+            var block = Block(OuterRa, [sky.GoTo(), .. sky.FourLights("before"), together, .. sky.FourLights("after")]);
+
+            await sky.RunAsync(block, Night(block));
+
+            Assert.That(sky.Recentered, Is.Empty);
+        }
+
         // Each block takes two lights before a block inside it, so the trigger knows where the mount is and that lights solve: then no light is
-        // on a wrong place.
+        // on a wrong place. Lights marked "later" stand before the go-to of their block: they are on its place from the second round on.
         [Test]
         [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "A fixed seed builds the same plans each time.")]
         public async Task Center_After_Drift_takes_each_light_of_any_nested_plan_where_it_belongs([Range(1, 40)] int seed) {
@@ -293,6 +369,7 @@ namespace OpenAstroAra.Test {
                 double? target = depth == 0 || random.Next(3) > 0 ? random.Next(1, 360) : null;
                 var place = target ?? outerPlace;
                 List<ISequenceItem> steps = [];
+                ISequenceItem[] Later(int count) => sky.LightsIn(place.ToString(CultureInfo.InvariantCulture) + " later", count);
                 var typed = depth == 2 && random.Next(3) == 0;
                 if (depth == 0 || typed || (target is not null && random.Next(2) == 0)) {
                     var goTo = sky.GoTo();
@@ -300,7 +377,7 @@ namespace OpenAstroAra.Test {
                         place = random.Next(1, 360);
                         (goTo.Inherited, goTo.Coordinates) = (false, At(place));
                     }
-                    steps.Add(goTo);
+                    steps.AddRange(depth == 2 && random.Next(2) == 0 ? [Set([.. Later(random.Next(1, 4)), goTo])] : [goTo]);
                 }
                 ISequenceItem[] Here(int count, double where) => sky.LightsIn(where.ToString(CultureInfo.InvariantCulture), count);
                 steps.AddRange(Here(depth == 2 ? random.Next(1, 4) : 2, place));
@@ -314,7 +391,12 @@ namespace OpenAstroAra.Test {
 
             await sky.RunAsync(plan, Night(plan));
 
-            Assert.That(sky.Lights.Where(light => light.Block != light.Ra.ToString(CultureInfo.InvariantCulture)), Is.Empty);
+            Assert.That(sky.Lights.Where((light, i) => {
+                var ra = light.Ra.ToString(CultureInfo.InvariantCulture);
+                return light.Block.EndsWith(" later", StringComparison.Ordinal)
+                    ? light.Block == sky.Lights[i - 1].Block + " later" && light.Block != ra + " later"
+                    : light.Block != ra;
+            }), Is.Empty);
         }
 
         [Test]

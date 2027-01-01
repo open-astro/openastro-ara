@@ -173,9 +173,11 @@ namespace OpenAstroAra.Sequencer.Utility {
             }
             onlyIfSeenToRun |= item.Status == SequenceEntityStatus.SKIPPED;
             if (item is ISequenceContainer container) {
-                var move = LastMove(container, null, finished: container.Status != SequenceEntityStatus.RUNNING, onlyIfSeenToRun);
+                // The round before, and the container runs again now: its steps were reset, but they did run. What asks is inside it.
+                var again = onlyIfSeenToRun && container.Status == SequenceEntityStatus.RUNNING;
+                var move = LastMove(container, null, finished: again || container.Status != SequenceEntityStatus.RUNNING, onlyIfSeenToRun);
                 // Another target's own block: its coordinates are not the asking block's, nor are those on a step in any deep-sky container.
-                return move is not null && (container is IDeepSkyObjectContainer || HorizonTarget(container) is not null) ? new MountMove(null) : move;
+                return move is not null && !again && (container is IDeepSkyObjectContainer || HorizonTarget(container) is not null) ? new MountMove(null) : move;
             }
             if (onlyIfSeenToRun && (item as SequenceItem.SequenceItem)?.LastRunFinished is null) {
                 return null;
