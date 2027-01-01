@@ -4507,6 +4507,7 @@ Step 0, before the `safety.emergency_stop` event and every rung (#2066): the sto
 - Subscribes to weather-station Alpaca events if available (push instead of poll)
 - On transition to unsafe → triggers profile-configured action
 - WebSocket event: `safety.unsafe` with details, fired before action so client can display alarm modal
+- `GET /api/v1/safety/verdict`: what the last poll found, for a client that was away (#2467). It only reports and starts no reaction
 
 ### 35.5 Audible alarm asset
 

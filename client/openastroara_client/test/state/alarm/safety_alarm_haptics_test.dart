@@ -69,7 +69,7 @@ void main() {
     final alarm = c.read(safetyAlarmProvider.notifier);
     alarm.playerFactory = () => player;
     alarm.setDelaySec(0);
-    alarm.trigger('wind over the limit');
+    alarm.trigger(SafetyAlarmCause.weather, 'wind over the limit');
     await Future<void>.delayed(const Duration(milliseconds: 100));
     // The ring waits on a real prefs file read, which a loaded host can
     // stretch past any fixed wait: poll for it when a ring is expected.

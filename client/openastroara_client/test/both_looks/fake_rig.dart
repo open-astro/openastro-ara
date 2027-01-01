@@ -238,6 +238,7 @@ Map<String, Object?> rigAnswers() {
       'safe': true,
       'last_transition_at': stamp,
     },
+    '/api/v1/safety/verdict': {'state': 'safe', 'reasons': <String>[]},
     '/api/v1/equipment/switch': [
       {
         ..._connected,

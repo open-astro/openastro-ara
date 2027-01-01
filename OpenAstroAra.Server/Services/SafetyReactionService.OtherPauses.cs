@@ -51,7 +51,7 @@ public sealed partial class SafetyReactionService {
     }
 
     // A source that is lost, or misses a poll, leaves the conditions unsafe.
-    private bool ReadsUnsafeLocked() => _lastSafe == false || (_unsafeReactionLatched && _lastSafe is null);
+    private bool ReadsUnsafeLocked() => _lastSafe == false || (_unsafeSince is not null && _lastSafe is null);
 
     /// <summary>This reaction paused run <paramref name="id"/> or took its pause over, and has not let go of it.</summary>
     internal bool Has(Guid id) {

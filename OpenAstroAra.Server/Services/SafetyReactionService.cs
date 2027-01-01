@@ -68,12 +68,14 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
     // Non-empty exactly while a pause_and_park reaction of OURS is outstanding —
     // the run ids the engine paused, i.e. the only runs auto-resume may release.
     private readonly List<Guid> _pausedRunIds = new();
-    // Set when an unsafe reaction executes; cleared only by a genuine safe
-    // reading. A transient monitor read fault resets _lastSafe to unknown, and
+    // Since when conditions are unsafe: set when an unsafe reaction starts, and
+    // null once the engine no longer holds them unsafe. That takes a genuine
+    // safe reading, after a reaction that still runs, or the person who took the
+    // sources away. A transient monitor read fault resets _lastSafe to unknown, and
     // without this latch the next unsafe reading (unknown→unsafe) would re-fire
     // the whole reaction — pause/park commands + a fresh Critical notification —
     // on every read hiccup of a persistently-unsafe flaky driver (#731 round-2).
-    private bool _unsafeReactionLatched;
+    private DateTimeOffset? _unsafeSince;
     // Single-flight: reactions and resumes run on background tasks; a poll tick
     // never starts a second one while the first is still executing.
     private bool _reacting;
@@ -96,7 +98,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
     internal bool IsHoldingRig {
         get {
             lock (_lock) {
-                return _unsafeReactionLatched || _pausedRunIds.Count > 0 || _resumeCountdown is not null;
+                return _unsafeSince is not null || _pausedRunIds.Count > 0 || _resumeCountdown is not null;
             }
         }
     }
@@ -137,8 +139,10 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
             Func<IDomePort?>? dome = null,
             Func<long>? emergencyStops = null,
             Func<bool>? shutdownLadderRuns = null,
-            Func<FaultReactionService?>? faults = null) {
+            Func<FaultReactionService?>? faults = null,
+            IEquipmentSelectionStore? remembered = null) {
         _faults = faults;
+        _remembered = remembered;
         _goingDown = goingDown;
         _dome = dome;
         _emergencyStops = emergencyStops;
@@ -266,6 +270,9 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
             _monitorSaid = monitorGone ? null : monitorSafe ?? _monitorSaid;
             _stationSaid = stationGone ? null : weatherSafe ?? _stationSaid;
 
+            var stationSays = StationSays(weather, stationGone, tickPolicy, weatherSafe, out var unread);
+            var poll = new Poll(MonitorSays(dto, monitorGone, monitorSafe), stationSays, unread);
+
             // Combined verdict: unknown only when NO source has a reading;
             // otherwise any unsafe source wins (auto-resume therefore requires
             // monitor AND weather to read safe, which is the conservative side).
@@ -276,6 +283,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
             // #1901 — only "Pause + park + close dome" knows a dome.
             var dome = nowSafe == false && ParseAction(tickPolicy?.OnUnsafe) is UnsafeAction.PauseAndPark ? ReadDome() : DomeReads.None;
             Transition transition;
+            DateTimeOffset? unsafeSince;
             IReadOnlyCollection<Guid>? theirWord = null;
             lock (_lock) {
                 if (_disposed) {
@@ -283,7 +291,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                 }
                 transition = ClassifyTransition(_lastSafe, nowSafe);
                 if (transition == Transition.None && nowSafe == true
-                        && (_unsafeReactionLatched || (_lastSafe is null && _pausedRunIds.Count > 0))) {
+                        && (_unsafeSince is not null || (_lastSafe is null && _pausedRunIds.Count > 0))) {
                     // Unsafe, or an automatic resume that counted down, then no reading, then safe: the plan goes on, or the
                     // person hears that the dome can be opened. And the next bad weather gets its reaction.
                     transition = Transition.BecameSafe;
@@ -296,11 +304,15 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                     _badSkies++; // before the reaction looks at the runs: one that is let go on meanwhile is paused again
                 }
                 _lastSafe = nowSafe;
+                _lastPoll = poll;
+                if (nowSafe == false) {
+                    _unsafeReasons = [.. UnsafeReasons(monitorSafe == false, breaches), .. LostReasons(monitorSafe, silent)];
+                }
                 if (nowSafe is null && TheirWordCountsLocked()) {
                     theirWord = [.. _pausedRunIds];
                     _leftToThePerson = _behindDome ? [] : theirWord;
                     _pausedRunIds.Clear();
-                    _unsafeReactionLatched = false; // a source that comes back and says "unsafe" gets its own reaction
+                    _unsafeSince = null; // a source that comes back and says "unsafe" gets its own reaction
                 }
                 if (nowSafe == true) {
                     EndTheWaitingClosingLocked(); // a dome that is still open stays open
@@ -311,14 +323,14 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                     CancelResumeCountdownLocked();
                 }
                 if (transition == Transition.BecameSafe) {
-                    _unsafeReactionLatched = false;
+                    _unsafeSince = null;
                 }
                 if (transition == Transition.BecameUnsafe) {
                     if (_reacting) {
                         // A reaction is still executing (e.g. a slow park from a
                         // fast safe→unsafe→safe→unsafe flap) — don't stack another.
                         transition = Transition.None;
-                    } else if (_unsafeReactionLatched) {
+                    } else if (_unsafeSince is not null) {
                         // unknown→unsafe after a read hiccup, with no genuine safe
                         // reading in between — the reaction already ran; don't
                         // re-park/re-notify per flake (#731 round-2 debounce).
@@ -327,10 +339,11 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                     } else {
                         _reacting = true;
                         _takesRuns = ParseAction(tickPolicy?.OnUnsafe) is UnsafeAction.PauseAndPark;
-                        _unsafeReactionLatched = true;
+                        _unsafeSince = DateTimeOffset.UtcNow;
                         _behindDome = dome is not (DomeReads.None or DomeReads.NoShutter);
                     }
                 }
+                unsafeSince = _unsafeSince;
             }
 
             switch (transition) {
@@ -338,14 +351,14 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
                     Action? closeTheDome = null;
                     var safeMeanwhile = false;
                     try {
-                        closeTheDome = await ReactToUnsafeAsync(dto, breaches, monitorSafe == false, tickPolicy, dome).ConfigureAwait(false);
+                        closeTheDome = await ReactToUnsafeAsync(dto, breaches, monitorSafe == false, unsafeSince, tickPolicy, dome).ConfigureAwait(false);
                     } finally {
                         lock (_lock) {
                             _reacting = false;
                             _takesRuns = false;
                             safeMeanwhile = _lastSafe == true;
                             if (_lastReadSafe) {
-                                _unsafeReactionLatched = false; // the next bad weather gets its reaction, also if the source is lost since
+                                _unsafeSince = null; // the next bad weather gets its reaction, also if the source is lost since
                             }
                             if (!safeMeanwhile) {
                                 closeTheDome?.Invoke(); // beside the reaction, and its words come after the reaction's
@@ -403,16 +416,14 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
     // (round-2 review race).
     // Returns the closing of the dome, for the caller to start, or null: there is none to close.
     private async Task<Action?> ReactToUnsafeAsync(SafetyMonitorDto? monitor, IReadOnlyList<string> breaches, bool monitorUnsafe,
-            SafetyPoliciesDto? policy, DomeReads dome) {
+            DateTimeOffset? since, SafetyPoliciesDto? policy, DomeReads dome) {
         var emergencyStops = EmergencyStopCount();
         var action = ParseAction(policy?.OnUnsafe);
         if (policy is not null && ParseActionIsFallback(policy.OnUnsafe)) {
             LogUnknownActionToken(policy.OnUnsafe);
         }
 
-        var reasons = new List<string>();
-        if (monitorUnsafe) { reasons.Add("safety monitor reports unsafe"); }
-        reasons.AddRange(breaches);
+        var reasons = UnsafeReasons(monitorUnsafe, breaches);
 
         // §35.4: the unsafe event fires BEFORE the action so the client can alarm
         // while the daemon reacts.
@@ -422,6 +433,7 @@ public sealed partial class SafetyReactionService : IHostedService, IDisposable 
             ["device_name"] = monitor?.Name,
             ["action"] = ActionToken(action),
             ["reasons"] = reasonsJson,
+            ["since"] = since,
         }).ConfigureAwait(false);
 
         var pausedRuns = 0;

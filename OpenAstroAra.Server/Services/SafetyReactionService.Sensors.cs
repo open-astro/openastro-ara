@@ -45,7 +45,7 @@ public sealed partial class SafetyReactionService {
     /// <summary>No source gives a reading, and none that said "unsafe" is only lost: the person took the last one away. That
     /// ends the hold, and Ara moves nothing by itself then. The reaction in hand, with its dome, ends first.</summary>
     private bool TheirWordCountsLocked() => !_reacting && _closing.IsCompleted
-        && (_unsafeReactionLatched || (_pausedRunIds.Count > 0 && _monitorSaid is null && _stationSaid is null));
+        && (_unsafeSince is not null || (_pausedRunIds.Count > 0 && _monitorSaid is null && _stationSaid is null));
 
     private async Task OnTheirWordAsync(IReadOnlyCollection<Guid> ids, UnsafeAction action) {
         await PublishAsync(WsEventCatalog.SafetySafe, new JsonObject()).ConfigureAwait(false); // it ends the alarm in the apps
@@ -54,12 +54,13 @@ public sealed partial class SafetyReactionService {
         }
     }
 
-    // Over = null: no number now.
-    private static IEnumerable<(string Sensor, bool? Over)> ReadLimits(ObservingConditionsDto? weather, SafetyPoliciesDto policy) => [
-        ("wind sensor", weather?.WindSpeedMs * 3.6 > policy.MaxWindKmh ? true : weather?.WindSpeedMs is null ? null : false),
-        ("wind gust sensor", weather?.WindGustMs * 3.6 > policy.MaxWindKmh ? true : weather?.WindGustMs is null ? null : false),
-        ("humidity sensor", weather?.HumidityPct is { } humidity ? humidity > policy.MaxHumidityPct : null),
-        ("dew point or temperature sensor", weather?.TemperatureC - weather?.DewPointC is { } delta ? delta < policy.MinDewDeltaC : null),
+    // Over = null: no number now. Needs: the Alpaca sensors the number comes from.
+    private static IEnumerable<(string Sensor, bool? Over, string[] Needs)> ReadLimits(ObservingConditionsDto? weather, SafetyPoliciesDto policy) => [
+        ("wind sensor", weather?.WindSpeedMs * 3.6 > policy.MaxWindKmh ? true : weather?.WindSpeedMs is null ? null : false, [nameof(IObservingConditionsDevice.WindSpeed)]),
+        ("wind gust sensor", weather?.WindGustMs * 3.6 > policy.MaxWindKmh ? true : weather?.WindGustMs is null ? null : false, [nameof(IObservingConditionsDevice.WindGust)]),
+        ("humidity sensor", weather?.HumidityPct is { } humidity ? humidity > policy.MaxHumidityPct : null, [nameof(IObservingConditionsDevice.Humidity)]),
+        ("dew point or temperature sensor", weather?.TemperatureC - weather?.DewPointC is { } delta ? delta < policy.MinDewDeltaC : null,
+            [nameof(IObservingConditionsDevice.Temperature), nameof(IObservingConditionsDevice.DewPoint)]),
     ];
 
     /// <summary>The sensors that last read over their limit and give no number now.</summary>
@@ -72,7 +73,7 @@ public sealed partial class SafetyReactionService {
             return [.. _overLimit];
         }
         var silent = new List<string>();
-        foreach (var (sensor, over) in ReadLimits(station is { State: EquipmentConnectionState.Connected } ? station : null, limits)) {
+        foreach (var (sensor, over, _) in ReadLimits(station is { State: EquipmentConnectionState.Connected } ? station : null, limits)) {
             if (over == true) {
                 _overLimit.Add(sensor);
             } else if (over == false) {
@@ -88,7 +89,7 @@ public sealed partial class SafetyReactionService {
     private async Task TellOfSilenceAsync(List<string> silent, bool? monitorSafe, bool? weatherSafe, bool? nowSafe, bool nothingElseIsUnsafe, UnsafeAction action) {
         bool planWaits; // it was safe already, and the automatic resume waits for a source that is lost
         lock (_lock) {
-            planWaits = nowSafe is null && !_unsafeReactionLatched && _pausedRunIds.Count > 0;
+            planWaits = nowSafe is null && _unsafeSince is null && _pausedRunIds.Count > 0;
             nothingElseIsUnsafe &= action is UnsafeAction.PauseAndPark || _pausedRunIds.Count > 0; // no plan waits after another action
         }
         List<string> names = [.. silent];

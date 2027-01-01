@@ -174,6 +174,7 @@ public partial class Program {
             opts.SerializerOptions.Converters.Add(new JsonStringEnumConverter<DiagnosticHealth>(policy));
             opts.SerializerOptions.Converters.Add(new JsonStringEnumConverter<DiagnosticsMode>(policy));
             opts.SerializerOptions.Converters.Add(new JsonStringEnumConverter<FilterKind>(policy));
+            opts.SerializerOptions.Converters.Add(new JsonStringEnumConverter<SafetyVerdictState>(policy));
             opts.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower;
         });
 
@@ -1235,7 +1236,8 @@ public partial class Program {
                 () => sp.GetService<EmergencyStopService>()?.StopCount ?? 0,
                 () => sp.GetService<EndNightService>()?.IsRunning == true || sp.GetService<UnattendedShutdownService>()?.IsShuttingDown == true,
                 // A plan the weather paused waits for a device that was lost meanwhile too (Func<>: registered later in this file).
-                () => sp.GetService<FaultReactionService>()));
+                () => sp.GetService<FaultReactionService>(),
+                sp.GetService<IEquipmentSelectionStore>()));
         // Hosted so the poll timer starts with the daemon and a shutdown cancels a
         // pending auto-resume countdown.
         builder.Services.AddHostedService(sp => sp.GetRequiredService<SafetyReactionService>());
@@ -1594,6 +1596,7 @@ public partial class Program {
         app.MapFaultsEndpoints(); // §42.5 — persisted fault history
         app.MapPreflightEndpoints(); // §58.14 — pre-sleep checklist
         app.MapEndNightEndpoints(); // #1901 — End Night
+        app.MapSafetyEndpoints(); // #2467 — the safety verdict
         app.MapPlanningEndpoints(); // #1140 P2 — sky-model calibration store
 
         // Phase 9 endpoint groups (501 stubs except /api/v1/ws/catalog which is

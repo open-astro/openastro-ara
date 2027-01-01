@@ -386,6 +386,19 @@ const features = <Feature>[
     ),
   ),
   Feature(
+    'Safety alarm for what happened while the app was closed or offline',
+    simple: ByItself(
+      'the app opens, comes back or gets its link again',
+      provenBy: 'test/both_looks/alarm_after_a_gap_test.dart',
+      test: r'${look.title}: a gap with no replay starts the alarm that was missed, and ends the one that is over',
+    ),
+    full: ByItself(
+      'the app opens, comes back or gets its link again',
+      provenBy: 'test/both_looks/alarm_after_a_gap_test.dart',
+      test: r'${look.title}: a gap with no replay starts the alarm that was missed, and ends the one that is over',
+    ),
+  ),
+  Feature(
     'Countdown on any page before a meridian flip you have not confirmed yet',
     simple: ByItself(
       'such a flip is coming',
