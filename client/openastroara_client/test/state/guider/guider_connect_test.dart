@@ -140,6 +140,65 @@ void main() {
     }));
   }
 
+  test('a Connect reads on when a read from before it landed and the first one after it fails', () => run((time, c, seen) {
+    final guider = c.read(_rig)..readTakes = const Duration(milliseconds: 200);
+    final answer = guider.command = Completer();
+    unawaited(c.read(guiderStatusProvider.notifier).refresh());
+    unawaited(c.read(guiderStatusProvider.notifier).connect());
+    time.elapse(const Duration(milliseconds: 300));
+    guider
+      ..state = GuiderConnectionState.connected
+      ..readFails = true;
+    answer.complete();
+    time.elapse(const Duration(milliseconds: 210));
+    guider.readFails = false;
+    time.elapse(const Duration(seconds: 10));
+    expect(c.read(guiderStatusProvider).value?.isConnected, isTrue);
+  }));
+
+  test('the first read of a guider does not end a Connect that is on its way', () => run((time, c, seen) {
+    final guider = _Guider(GuiderConnectionState.disconnected, readTakes: const Duration(seconds: 2));
+    c.read(_rig.notifier).go(guider);
+    time.elapse(const Duration(seconds: 1));
+    guider.readTakes = Duration.zero;
+    unawaited(c.read(guiderStatusProvider.notifier).refresh());
+    time.elapse(const Duration(milliseconds: 1));
+    guider
+      ..state = GuiderConnectionState.connected
+      ..readTakes = const Duration(seconds: 3);
+    unawaited(c.read(guiderStatusProvider.notifier).connect());
+    time.elapse(const Duration(milliseconds: 500));
+    seen.clear();
+    time.elapse(const Duration(seconds: 10));
+    expect(seen.map((s) => s.value?.connectionState), everyElement(GuiderConnectionState.connected));
+    expect(c.read(guiderStatusProvider).value?.isConnected, isTrue);
+  }));
+
+  test('a Connect reads on when a newer read is out as its first one ends', () => run((time, c, seen) {
+    final guider = c.read(_rig)
+      ..state = GuiderConnectionState.connecting
+      ..readTakes = const Duration(milliseconds: 100);
+    unawaited(c.read(guiderStatusProvider.notifier).connect());
+    time.elapse(const Duration(milliseconds: 50));
+    unawaited(c.read(guiderStatusProvider.notifier).refresh());
+    time.elapse(const Duration(milliseconds: 100));
+    guider.state = GuiderConnectionState.connected;
+    time.elapse(const Duration(seconds: 1));
+    expect(c.read(guiderStatusProvider).value?.isConnected, isTrue);
+  }));
+
+  test('the first read of a guider does not take back a newer one', () => run((time, c, seen) {
+    final guider = _Guider(GuiderConnectionState.disconnected, readTakes: const Duration(seconds: 4));
+    c.read(_rig.notifier).go(guider);
+    time.elapse(const Duration(seconds: 1));
+    guider
+      ..state = GuiderConnectionState.connected
+      ..readTakes = Duration.zero;
+    unawaited(c.read(guiderStatusProvider.notifier).refresh());
+    time.elapse(const Duration(seconds: 10));
+    expect(c.read(guiderStatusProvider).value?.isConnected, isTrue);
+  }));
+
   test('a Connect whose reads hang asks for no more after 15 s', () => run((time, c, seen) {
     final guider = c.read(_rig)
       ..readTakes = const Duration(seconds: 8)

@@ -104,7 +104,19 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
     });
     final api = ref.watch(guiderApiProvider);
     if (api == null) return null;
-    return api.getStatus();
+    final gen = _generation;
+    final issue = ++_readIssue;
+    final status = await api.getStatus();
+    // A newer read or a connect counts, not this one, which would end its
+    // loading: wait for what it writes.
+    while (_onRig(gen) && issue != _readIssue && state.isLoading) {
+      await Future<void>.delayed(settleInterval);
+    }
+    if (!_onRig(gen) || issue == _readIssue) return status;
+    return switch (state) {
+      AsyncError(:final error, :final stackTrace) => Error.throwWithStackTrace(error, stackTrace),
+      final newer => newer.value,
+    };
   }
 
   static bool _tellsOfTheCamera(WsEvent event) => switch (event.type) {
@@ -158,6 +170,8 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
     // is not for this connect to write.
     if (!_onRig(gen)) return;
     final waited = clock.stopwatch()..start();
+    // Again: a read from before the accept can have ended it.
+    state = const AsyncValue<GuiderStatus?>.loading();
     // Refresh against the SAME client we just acted on — re-reading the provider
     // could pick up a different server if the active one changed in between.
     await refresh(api);
@@ -166,7 +180,8 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
     while (waited.elapsed < settleInterval * 60) {
       // A read that failed says nothing of the connect: read on.
       if (!_onRig(gen) ||
-          !state.hasError &&
+          !state.isLoading &&
+              !state.hasError &&
               state.value?.connectionState != GuiderConnectionState.connecting) {
         return;
       }
