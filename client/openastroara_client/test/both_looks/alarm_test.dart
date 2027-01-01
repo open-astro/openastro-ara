@@ -245,8 +245,12 @@ void main() {
     );
     shell.read(safetyAlarmProvider.notifier).playerFactory = () =>
         _NoSound(AlarmSoundProblem.failed);
-    const sounds = 'This phone sounds and vibrates until you silence the alarm.';
-    const vibrates = 'This phone vibrates until you silence the alarm.';
+    const sounds =
+        'This phone sounds and vibrates. '
+        'Keep the app open, the screen on and the volume up.';
+    const vibrates =
+        'This phone vibrates. '
+        'Keep the app open and the screen on.';
     link.send('safety.unsafe');
     await settle(tester);
     expect(find.text(sounds), findsOneWidget);

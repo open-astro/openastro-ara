@@ -6,7 +6,12 @@ import 'package:openastroara/l10n_delegates.dart';
 import 'package:openastroara/models/preflight_checklist.dart';
 import 'package:openastroara/widgets/preflight/preflight_checklist_card.dart';
 
-PreflightChecklist _checklist({bool fail = false, bool alarmOn = true}) =>
+/// Four lines: with [ready] all in order, else two to look at, or a failure.
+PreflightChecklist _checklist({
+  bool fail = false,
+  bool alarmOn = true,
+  bool ready = false,
+}) =>
     PreflightChecklist(
       generatedUtc: DateTime.utc(2026, 7, 19, 5, 0),
       items: [
@@ -24,13 +29,13 @@ PreflightChecklist _checklist({bool fail = false, bool alarmOn = true}) =>
         ),
         PreflightItem(
           key: 'mount',
-          status: fail ? 'fail' : 'warn',
+          status: ready ? 'ok' : fail ? 'fail' : 'warn',
           title: 'Mount safety',
           detail: fail ? 'Mount is parked.' : 'Mount is not tracking.',
         ),
-        const PreflightItem(
+        PreflightItem(
           key: 'cooler',
-          status: 'unknown',
+          status: ready ? 'ok' : 'unknown',
           title: 'Cooler',
           detail: 'The cooler state could not be read.',
         ),
@@ -46,7 +51,7 @@ PreflightChecklist _checklist({bool fail = false, bool alarmOn = true}) =>
           target: 'NGC 6188',
           atUtc: DateTime.utc(2026, 7, 19, 10, 33),
           altitudeDeg: 12.4,
-          standing: 'soft_warning',
+          standing: ready ? 'ok' : 'soft_warning',
         ),
       ],
       unforecastTargets: 1,
@@ -125,7 +130,7 @@ void main() {
     );
     expect(find.text('Unattended hours: 23:00 — 06:30'), findsOneWidget);
     expect(
-      find.text('Alarm device: macbook-bedroom.local — alarm sound is OFF'),
+      find.text('Alarm device: macbook-bedroom.local — alarm sound is OFF. Turn it on in Settings → Your night → Notifications.'),
       findsOneWidget,
     );
     expect(find.textContaining('not test-solved'), findsOneWidget);
@@ -139,7 +144,7 @@ void main() {
       await tester.pumpWidget(
         _dialog(
           PreflightChecklistDialog(
-            checklist: _checklist(),
+            checklist: _checklist(ready: true),
             onAllGood: () => allGood++,
             onAdjust: () => adjust++,
           ),
@@ -182,7 +187,7 @@ void main() {
       '• ${_hhmm(c.flips[1].atUtc)} — NGC 6188 (altura de 12° na virada, abaixo do nível de aviso, acima do limite mínimo)',
       'Mais 1 alvo da sequência está sem previsão (só o alvo atual tem).',
       'Horas sem supervisão: 23:00 — 06:30',
-      'Aparelho do alarme: macbook-bedroom.local — o som do alarme está DESLIGADO',
+      'Aparelho do alarme: macbook-bedroom.local — o som do alarme está DESLIGADO. Ligue em Configurações → Your night → Notifications.',
       'Verificado às ${_hhmm(c.generatedUtc)}. O Ara confere só se o plate solver está presente, sem um plate solve de teste; a velocidade de movimento da montagem não é verificada.',
     ]);
   });
@@ -249,7 +254,7 @@ void main() {
       await tester.pumpWidget(
         _dialog(
           PreflightChecklistDialog(
-            checklist: _checklist(fail: fail),
+            checklist: _checklist(fail: fail, ready: !fail),
             onAllGood: () {},
             onAdjust: () {},
           ),

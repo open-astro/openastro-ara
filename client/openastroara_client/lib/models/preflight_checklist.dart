@@ -1,4 +1,6 @@
 import '../l10n/l10n.dart';
+import '../state/alarm/alarm_sound_state.dart' show AlarmSoundProblem;
+import '../widgets/alarm_sound_text.dart';
 
 /// §58.14 / #1138 — the pre-sleep checklist the daemon builds on
 /// `GET /api/v1/preflight/today`: graded facts (equipment, storage, solver,
@@ -62,6 +64,13 @@ class PreflightFlip {
       standing: json['standing'] is String ? json['standing'] as String : 'ok',
     );
   }
+
+  String line(AppLocalizations l) => l.preSleepFlip(
+    preflightTime(atUtc),
+    target,
+    altitudeDeg.round(),
+    standing,
+  );
 }
 
 class PreflightChecklist {
@@ -76,6 +85,10 @@ class PreflightChecklist {
   final String unattendedWindowSource;
   final String? alarmDevice;
   final bool alarmSoundEnabled;
+
+  /// What keeps the alarm device from playing a sound. Not from the rig: the app
+  /// knows it only when it is that device.
+  final AlarmSoundProblem? soundProblem;
   final bool allGood;
 
   const PreflightChecklist({
@@ -88,6 +101,7 @@ class PreflightChecklist {
     this.unattendedWindowSource = 'sun',
     this.alarmDevice,
     this.alarmSoundEnabled = false,
+    this.soundProblem,
     required this.allGood,
   });
 
@@ -123,12 +137,33 @@ class PreflightChecklist {
     );
   }
 
+  PreflightChecklist withSoundProblem(AlarmSoundProblem? problem) =>
+      PreflightChecklist(
+        generatedUtc: generatedUtc,
+        items: items,
+        flips: flips,
+        unforecastTargets: unforecastTargets,
+        unattendedWindowStart: unattendedWindowStart,
+        unattendedWindowEnd: unattendedWindowEnd,
+        unattendedWindowSource: unattendedWindowSource,
+        alarmDevice: alarmDevice,
+        alarmSoundEnabled: alarmSoundEnabled,
+        soundProblem: problem,
+        allGood: allGood,
+      );
+
   bool get hasFailure =>
       items.any((i) => i.status == 'fail') ||
       flips.any((f) => f.standing == 'below_floor');
+
+  /// An alarm that cannot ring is one too: nothing would wake the person.
   bool get hasWarning =>
+      !alarmRings ||
       items.any((i) => i.status == 'warn' || i.status == 'unknown') ||
       flips.any((f) => f.standing == 'soft_warning');
+
+  /// Nothing to look at before bed. No other night may be called good.
+  bool get ready => allGood && !hasFailure && !hasWarning;
 
   /// The unattended line as the card prints it.
   String unattendedLine(AppLocalizations l) =>
@@ -138,12 +173,34 @@ class PreflightChecklist {
       ? l.preSleepHours(unattendedWindowStart!, unattendedWindowEnd!)
       : l.preSleepHoursSun;
 
-  /// The alarm line: the controlling client is the device that sounds it.
-  String alarmLine(AppLocalizations l) => switch (alarmDevice) {
+  /// A device is there to sound the alarm, with its sound on and, as far as the
+  /// app knows, able to play it.
+  bool get alarmRings =>
+      alarmDevice != null && alarmSoundEnabled && soundProblem == null;
+
+  /// [alarmLine] in the words of Simple Mode's pill.
+  String shortAlarmLine(AppLocalizations l) => switch (alarmDevice) {
     null => l.preSleepAlarmNone,
-    final device when alarmSoundEnabled => l.preSleepAlarmOn(device),
+    final device when alarmRings => l.bedtimeAlarmOn(device),
+    _ when alarmSoundEnabled => alarmSoundText(l, soundProblem!),
+    _ => l.bedtimeAlarmOff,
+  };
+
+  /// The alarm line: the controlling client is the device that sounds it.
+  /// [simple]: with Simple Mode's way to the switch.
+  String alarmLine(AppLocalizations l, {bool simple = false}) => switch (alarmDevice) {
+    null => l.preSleepAlarmNone,
+    final device when alarmRings => l.preSleepAlarmOn(device),
+    _ when alarmSoundEnabled => alarmSoundText(l, soundProblem!),
+    final device when simple => l.preSleepAlarmOffSimple(device),
     final device => l.preSleepAlarmOff(device),
   };
+}
+
+/// A time as the check shows it: the device's clock, HH:mm.
+String preflightTime(DateTime utc) {
+  final t = utc.toLocal();
+  return '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 }
 
 /// The night a local wall-clock instant belongs to, as `yyyy-mm-dd` of the

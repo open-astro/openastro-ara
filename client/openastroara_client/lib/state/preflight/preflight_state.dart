@@ -7,13 +7,16 @@ import '../../models/sequence/sequence_summary.dart';
 import '../../models/server.dart';
 import '../../services/preflight_api.dart';
 import '../../services/preflight_prefs_service.dart';
+import '../alarm/alarm_sound_state.dart';
 import '../client_settings_state.dart';
 import '../prefs_sync.dart';
 import '../saved_server_state.dart';
 import '../sequencer/sequence_list_state.dart';
+import '../settings/notifications_settings_state.dart';
 import '../settings/site_settings_state.dart';
 import '../setup/setup_readiness.dart';
 import '../sky_atlas/tonight_sky_state.dart' show skyClockProvider;
+import '../ws/client_session_state.dart';
 import '../../util/sky_tonight.dart';
 
 /// Test seam: how a [PreflightApi] is built for the active server.
@@ -38,11 +41,46 @@ class PreflightChecklistNotifier extends AsyncNotifier<PreflightChecklist?> {
   Future<PreflightChecklist?> build() async {
     final server = ref.watch(activeServerProvider);
     if (server == null) return null;
+    // The alarm sound saved anew, here or on another device: read it again.
+    // Compared with the switch last seen: an answer on its way may be old. Not
+    // seen yet: with what the checklist says.
+    bool? saved() =>
+        ref.read(notificationsSettingsProvider.notifier).saved?.soundAlert;
+    var sound = saved();
+    ref.listen(notificationsSettingsProvider, (_, _) {
+      final now = saved();
+      final before = sound ?? state.value?.alarmSoundEnabled;
+      sound = now ?? sound;
+      if (before != null && now != null && now != before) ref.invalidateSelf();
+    });
     final api = ref.read(preflightApiFactoryProvider)(server);
+    final PreflightChecklist? night;
     try {
-      return await api.fetchToday();
+      night = await api.fetchToday();
     } finally {
       api.close();
+    }
+    if (night == null || !ref.mounted || !_ringsHere(night)) return night;
+    return night.withSoundProblem(await _soundProblem());
+  }
+
+  /// Whether the alarm that the check names is that of this device. What another
+  /// device can play is not known here.
+  bool _ringsHere(PreflightChecklist night) =>
+      night.alarmSoundEnabled &&
+      night.alarmDevice == ClientSessionNotifier.localHostname() &&
+      ref.read(clientSessionProvider).holdsSlot;
+
+  /// Looks without a sound. No answer is a problem, as it is for the alarm; the
+  /// look itself gives up after 3 s, so the check never waits for long.
+  static Future<AlarmSoundProblem?> _soundProblem() async {
+    try {
+      return await alarmSoundCheck().timeout(
+        const Duration(seconds: 4),
+        onTimeout: () => AlarmSoundProblem.noAnswer,
+      );
+    } catch (_) {
+      return AlarmSoundProblem.failed;
     }
   }
 
@@ -177,8 +215,8 @@ bool anySequenceLive(List<SequenceListItem>? runs) =>
 
 /// Setup → Before you sleep readiness glyph. Pure — unit-tested.
 /// problem = a failing item or a flip below the floor; done = answered tonight
-/// with nothing failing (a warning is the user's informed call at Adjust);
-/// pending otherwise (not read yet, no daemon, or not answered).
+/// with nothing to look at; pending otherwise (not read yet, no daemon, not
+/// answered, or answered with a warning: the check mark would call it good).
 SetupStepState preSleepStepState(
   AsyncValue<PreflightChecklist?> checklist,
   bool acknowledgedTonight,
@@ -186,7 +224,9 @@ SetupStepState preSleepStepState(
   final c = checklist.asData?.value;
   if (c == null) return SetupStepState.pending;
   if (c.hasFailure) return SetupStepState.problem;
-  return acknowledgedTonight ? SetupStepState.done : SetupStepState.pending;
+  return acknowledgedTonight && c.ready
+      ? SetupStepState.done
+      : SetupStepState.pending;
 }
 
 final setupPreSleepStateProvider = Provider<SetupStepState>((ref) {

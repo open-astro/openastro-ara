@@ -10,7 +10,14 @@ import '../help_icon.dart';
 /// Stateless so the bedtime dialog and the Setup pane share one rendering.
 class PreflightChecklistCard extends StatelessWidget {
   final PreflightChecklist checklist;
-  const PreflightChecklistCard({super.key, required this.checklist});
+
+  /// In Simple Mode, whose Settings have other ways in.
+  final bool simple;
+  const PreflightChecklistCard({
+    super.key,
+    required this.checklist,
+    this.simple = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -78,12 +85,7 @@ class PreflightChecklistCard extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(left: 12, top: 2),
             child: Text(
-              l10n.preSleepFlip(
-                _hhmm(f.atUtc.toLocal()),
-                f.target,
-                f.altitudeDeg.round(),
-                f.standing,
-              ),
+              f.line(l10n),
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: switch (f.standing) {
                   'below_floor' => AraColors.accentError,
@@ -107,24 +109,19 @@ class PreflightChecklistCard extends StatelessWidget {
           style: theme.textTheme.bodyMedium,
         ),
         Text(
-          checklist.alarmLine(l10n),
+          checklist.alarmLine(l10n, simple: simple),
           style: theme.textTheme.bodyMedium?.copyWith(
-            color: checklist.alarmDevice != null && !checklist.alarmSoundEnabled
-                ? AraColors.accentBusy
-                : null,
+            color: checklist.alarmRings ? null : AraColors.accentBusy,
           ),
         ),
         const SizedBox(height: 6),
         Text(
-          l10n.preSleepCheckedAt(_hhmm(checklist.generatedUtc.toLocal())),
+          l10n.preSleepCheckedAt(preflightTime(checklist.generatedUtc)),
           style: dim,
         ),
       ],
     );
   }
-
-  static String _hhmm(DateTime t) =>
-      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 }
 
 class _StatusGlyph extends StatelessWidget {
@@ -197,7 +194,7 @@ class PreflightChecklistDialog extends StatelessWidget {
         FilledButton(
           onPressed: onAllGood,
           child: Text(
-            checklist.hasFailure ? l10n.preSleepBedAnyway : l10n.preSleepBed,
+            checklist.ready ? l10n.preSleepBed : l10n.preSleepBedAnyway,
           ),
         ),
       ],

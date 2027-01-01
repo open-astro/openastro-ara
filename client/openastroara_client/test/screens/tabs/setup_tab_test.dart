@@ -238,6 +238,8 @@ void main() {
     PreflightChecklist check(String state) => PreflightChecklist(
       items: [PreflightItem(key: 'x', status: state, title: 'x', detail: '')],
       generatedUtc: DateTime.utc(2026),
+      alarmDevice: 'phone',
+      alarmSoundEnabled: true,
       allGood: state == 'ok',
     );
     for (final (focus, polar, sleep) in [
@@ -390,7 +392,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.textContaining('Mount is parked.'), findsOneWidget);
     expect(find.text('Refresh'), findsOneWidget);
-    expect(find.text('All good for tonight'), findsOneWidget);
+    expect(find.text('I know — let me go to bed'), findsOneWidget);
   });
 
   testWidgets('#1138 without a daemon checklist the pane says so', (t) async {

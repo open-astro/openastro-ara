@@ -58,7 +58,7 @@ class ClientSessionNotifier extends Notifier<ClientSessionState> {
     final epochBefore = _releaseEpoch;
     try {
       final result = await api.connectClient(
-        hostname: _localHostname(),
+        hostname: localHostname(),
         sessionId: _sessionId,
       );
       if (_releaseEpoch != epochBefore) {
@@ -121,7 +121,8 @@ class ClientSessionNotifier extends Notifier<ClientSessionState> {
     }
   }
 
-  static String _localHostname() {
+  /// The name the rig knows this device by.
+  static String localHostname() {
     try {
       final name = Platform.localHostname.trim();
       return name.isEmpty ? 'Ara client' : name;
