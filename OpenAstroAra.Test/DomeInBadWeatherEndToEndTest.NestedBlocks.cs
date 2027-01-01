@@ -17,6 +17,7 @@ using OpenAstroAra.Core.Model;
 using OpenAstroAra.Equipment.Equipment.MyTelescope;
 using OpenAstroAra.Equipment.Interfaces.Mediator;
 using OpenAstroAra.PlateSolving;
+using OpenAstroAra.Sequencer.Conditions;
 using OpenAstroAra.Sequencer.Connections;
 using OpenAstroAra.Sequencer.Container;
 using OpenAstroAra.Sequencer.SequenceItem.Platesolving;
@@ -31,6 +32,8 @@ using OpenAstroAra.Server.Contracts;
 using OpenAstroAra.Server.Services;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -60,7 +63,7 @@ namespace OpenAstroAra.Test {
             return mount.Object;
         }
 
-        private static InputCoordinates At(double ra) => new(new Coordinates(Angle.ByDegree(ra), Angle.ByDegree(41.3), Epoch.J2000));
+        internal static InputCoordinates At(double ra) => new(new Coordinates(Angle.ByDegree(ra), Angle.ByDegree(41.3), Epoch.J2000));
 
         public static DeepSkyObjectContainer Block(double? ra, params ISequenceItem[] steps) {
             var block = new DeepSkyObjectContainer(new HeadlessProfileService()) { Name = "Block" };
@@ -121,7 +124,7 @@ namespace OpenAstroAra.Test {
 
         /// <summary>A mount, and a Center After Drift that solves each light where the mount took it, <paramref name="off"/> degrees away. A
         /// <paramref name="slow"/> solve ends when the light after its own is taken, else before it starts.</summary>
-        private sealed class Sky(double off = 0, bool slow = false) {
+        private sealed class Sky(double off = 0, bool slow = false, bool solves = true) {
             private Coordinates _mountAt = new(Angle.ByDegree(OuterRa), Angle.ByDegree(41.3), Epoch.J2000);
             private Coordinates? _taken;
             private long _frames, _solving;
@@ -140,7 +143,7 @@ namespace OpenAstroAra.Test {
                     while (slow && !Volatile.Read(ref _over) && Volatile.Read(ref _frames) == number) {
                         await Task.Delay(1);
                     }
-                    return new Coordinates(place.RA, place.Dec + off, Epoch.J2000, Coordinates.RAType.Hours);
+                    return solves ? new Coordinates(place.RA, place.Dec + off, Epoch.J2000, Coordinates.RAType.Hours) : null;
                 });
                 var centering = new Mock<ICenteringExecutor>();
                 centering.Setup(e => e.CenterAsync(It.IsAny<Coordinates>(), It.IsAny<IProgress<ApplicationStatus>>(), It.IsAny<CancellationToken>()))
@@ -158,7 +161,11 @@ namespace OpenAstroAra.Test {
                 }
             }
 
-            public ISequenceItem[] FourLights(string block) => [.. Enumerable.Range(0, 4).Select(_ => new WatchedLight(() => {
+            public SlewScopeToRaDec GoTo() => new(Mount, Mock.Of<IGuiderRole>()) { Inherited = true };
+
+            public ISequenceItem[] FourLights(string block) => LightsIn(block, 4);
+
+            public ISequenceItem[] LightsIn(string block, int count) => [.. Enumerable.Range(0, count).Select(_ => new WatchedLight(() => {
                 Lights.Add((block, Math.Round(_mountAt.RADegrees, 3)));
                 _taken = _mountAt;
                 Interlocked.Increment(ref _frames);
@@ -172,16 +179,23 @@ namespace OpenAstroAra.Test {
             var sky = new Sky(off: 1);
             var (plan, _) = Plan(at, inner, sky.Mount, sky.FourLights("here"));
 
-            await sky.RunAsync(plan, Night(plan));
+            // The lights of the block before show that lights solve: until then the trigger does not know where the mount is.
+            var night = Night(Block(OuterRa, [sky.GoTo(), .. sky.LightsIn("before", 3)]), plan);
 
-            IsWhereTheMountBelongs(new Coordinates(Angle.ByDegree(sky.Recentered[^1]), Angle.Zero, Epoch.J2000), at, inner);
+            await sky.RunAsync(night, night);
+
+            Assert.That(sky.Recentered, Is.Not.Empty);
+            Assert.That(sky.LightsOf("here"), Has.Length.EqualTo(4));
+            foreach (var ra in sky.LightsOf("here")) {
+                IsWhereTheMountBelongs(new Coordinates(Angle.ByDegree(ra), Angle.Zero, Epoch.J2000), at, inner);
+            }
         }
 
         // Until the last light of the inner block the mount was on its place, and no go-to stands before the lights of the outer block.
         [Test]
         public async Task Center_After_Drift_takes_all_lights_after_an_inner_block_on_the_outer_target([Values] Inner inner, [Values] bool slow) {
             var sky = new Sky(slow: slow);
-            var goTo = new SlewScopeToRaDec(sky.Mount, Mock.Of<IGuiderRole>()) { Inherited = true };
+            var goTo = sky.GoTo();
             var innerBlock = Plan(Waits.InTheInnerBlock, inner, sky.Mount, sky.FourLights("inner")).Plan.Items[1];
             var outer = Block(OuterRa, [goTo, innerBlock, .. sky.FourLights("outer")]);
 
@@ -200,7 +214,7 @@ namespace OpenAstroAra.Test {
         [Test]
         public async Task Center_After_Drift_also_brings_back_the_lights_after_an_inner_block_that_it_centered_itself() {
             var sky = new Sky();
-            var outer = Block(OuterRa, [new SlewScopeToRaDec(sky.Mount, Mock.Of<IGuiderRole>()) { Inherited = true }, .. sky.FourLights("before"),
+            var outer = Block(OuterRa, [sky.GoTo(), .. sky.FourLights("before"),
                 Block(InnerRa, sky.FourLights("inner")), .. sky.FourLights("outer")]);
 
             await sky.RunAsync(outer, Night(outer));
@@ -209,11 +223,105 @@ namespace OpenAstroAra.Test {
             Assert.That(sky.LightsOf("outer"), Is.EqualTo(new[] { OuterRa, OuterRa, OuterRa, OuterRa }));
         }
 
+        private static DeepSkyObjectContainer Repeat(int times, DeepSkyObjectContainer block) {
+            block.Add(new LoopCondition { Iterations = times });
+            return block;
+        }
+
+        // The go-to of each round comes right before the last light of that round, and no solve sees that light.
+        [Test]
+        public async Task Center_After_Drift_brings_back_the_lights_after_an_inner_block_that_repeats_one_light([Values(2, 3)] int times) {
+            var sky = new Sky();
+            var outer = Block(OuterRa, [sky.GoTo(), Repeat(times, Block(InnerRa, [sky.GoTo(), .. sky.LightsIn("inner", 1)])), .. sky.FourLights("outer")]);
+
+            await sky.RunAsync(outer, Night(outer));
+
+            Assert.That(sky.LightsOf("outer"), Is.EqualTo(new[] { OuterRa, OuterRa, OuterRa, OuterRa }));
+        }
+
+        [Test]
+        public async Task Center_After_Drift_brings_back_the_lights_after_an_inner_block_with_one_light_and_no_go_to([Values] bool goToBefore) {
+            var sky = new Sky();
+            ISequenceItem[] goTo = goToBefore ? [sky.GoTo()] : [];
+            var outer = Block(OuterRa, [.. goTo, .. sky.FourLights("before"), Block(InnerRa, sky.LightsIn("inner", 1)), .. sky.FourLights("outer")]);
+
+            await sky.RunAsync(outer, Night(outer));
+
+            Assert.That(sky.LightsOf("inner"), Is.EqualTo(new[] { InnerRa }));
+            Assert.That(sky.LightsOf("outer"), Is.EqualTo(new[] { OuterRa, OuterRa, OuterRa, OuterRa }));
+        }
+
+        [Test]
+        public async Task Center_After_Drift_brings_back_the_lights_after_an_inner_block_that_only_moved_the_mount() {
+            var sky = new Sky();
+            var outer = Block(OuterRa, [sky.GoTo(), .. sky.FourLights("before"), Block(InnerRa, sky.GoTo()), .. sky.FourLights("outer")]);
+
+            await sky.RunAsync(outer, Night(outer));
+
+            Assert.That(sky.LightsOf("outer"), Is.EqualTo(new[] { OuterRa, OuterRa, OuterRa, OuterRa }));
+        }
+
+        [Test]
+        public async Task Center_After_Drift_moves_nothing_while_no_light_solves() {
+            var sky = new Sky(solves: false);
+            var outer = Block(OuterRa, [sky.GoTo(), Block(InnerRa, [sky.GoTo(), .. sky.FourLights("inner")]), .. sky.FourLights("outer")]);
+
+            await sky.RunAsync(outer, Night(outer));
+
+            Assert.That(sky.Lights, Has.Count.EqualTo(8));
+            Assert.That(sky.Recentered, Is.Empty);
+        }
+
+        [Test]
+        public async Task Center_After_Drift_brings_back_the_first_lights_of_its_block_in_the_next_round() {
+            var sky = new Sky();
+            var withTheTrigger = Block(OuterRa, [.. sky.FourLights("outer"), Block(InnerRa, [sky.GoTo(), .. sky.LightsIn("inner", 1)])]);
+
+            await sky.RunAsync(withTheTrigger, Night(Repeat(2, Block(null, withTheTrigger))));
+
+            Assert.That(sky.LightsOf("outer"), Is.EqualTo(Enumerable.Repeat(OuterRa, 8)));
+        }
+
+        // Each block takes two lights before a block inside it, so the trigger knows where the mount is and that lights solve: then no light is
+        // on a wrong place.
+        [Test]
+        [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "A fixed seed builds the same plans each time.")]
+        public async Task Center_After_Drift_takes_each_light_of_any_nested_plan_where_it_belongs([Range(1, 40)] int seed) {
+            var random = new Random(seed);
+            var sky = new Sky();
+            DeepSkyObjectContainer Any(int depth, double outerPlace) {
+                double? target = depth == 0 || random.Next(3) > 0 ? random.Next(1, 360) : null;
+                var place = target ?? outerPlace;
+                List<ISequenceItem> steps = [];
+                var typed = depth == 2 && random.Next(3) == 0;
+                if (depth == 0 || typed || (target is not null && random.Next(2) == 0)) {
+                    var goTo = sky.GoTo();
+                    if (typed) {
+                        place = random.Next(1, 360);
+                        (goTo.Inherited, goTo.Coordinates) = (false, At(place));
+                    }
+                    steps.Add(goTo);
+                }
+                ISequenceItem[] Here(int count, double where) => sky.LightsIn(where.ToString(CultureInfo.InvariantCulture), count);
+                steps.AddRange(Here(depth == 2 ? random.Next(1, 4) : 2, place));
+                for (var blocks = depth == 2 ? 0 : random.Next(1, 3); blocks > 0; blocks--) {
+                    steps.Add(Any(depth + 1, place));
+                    steps.AddRange(Here(random.Next(1, 4), place));
+                }
+                return Repeat(random.Next(1, 4), Block(target, [.. steps]));
+            }
+            var plan = Any(0, 0);
+
+            await sky.RunAsync(plan, Night(plan));
+
+            Assert.That(sky.Lights.Where(light => light.Block != light.Ra.ToString(CultureInfo.InvariantCulture)), Is.Empty);
+        }
+
         [Test]
         public async Task Center_After_Drift_on_the_plan_does_nothing_between_targets_that_have_a_go_to([Values] bool inParallel, [Values] bool slow) {
             var sky = new Sky(slow: slow);
             DeepSkyObjectContainer Target(double ra) {
-                ISequenceItem goTo = new SlewScopeToRaDec(sky.Mount, Mock.Of<IGuiderRole>()) { Inherited = true };
+                ISequenceItem goTo = sky.GoTo();
                 if (inParallel) {
                     var together = new ParallelContainer();
                     together.Add(goTo);
