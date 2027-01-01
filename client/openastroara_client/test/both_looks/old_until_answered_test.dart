@@ -12,11 +12,14 @@ import 'package:openastroara/state/equipment/switch_state.dart';
 import 'package:openastroara/state/guider/guider_state.dart';
 import 'package:openastroara/state/settings/equipment_connection_state.dart' show EquipmentDeviceType;
 import 'package:openastroara/state/ws/ws_providers.dart' show serverLinkUpProvider;
+import 'package:openastroara/widgets/adaptive_controls.dart' show AdaptiveProgressIndicator;
 import 'package:openastroara/widgets/equipment/equipment_connection_card.dart' show EquipmentConnectionCard;
 import 'package:openastroara/widgets/equipment/equipment_status_chip.dart' show TopEquipmentChips;
 import 'package:openastroara/widgets/equipment/kept_device_part.dart' show KeptDevicePart;
 import 'package:openastroara/widgets/equipment/stops_mount.dart' show StopsMount;
+import 'package:openastroara/widgets/equipment/switch_device_body.dart' show SwitchDeviceBody;
 import 'package:openastroara/widgets/resume_refresh_listener.dart' show ResumeRefreshListener;
+import 'package:openastroara/widgets/settings/settings_row.dart' show SettingsSectionHeader;
 import 'package:openastroara/widgets/status_indicator.dart' show StatusLevel;
 
 import 'fake_rig.dart';
@@ -390,14 +393,149 @@ void main() {
     final rig = FakeRig();
     final shell = await showLook(tester, Look.full, rig, socket: RigLink().call, size: const Size(1400, 2400));
     await openDevice(tester, shell, 'mount');
-    Focus.of(tester.element(find.text('GoTo'))).requestFocus();
+    await tester.enterText(find.widgetWithText(TextField, 'RA (h, JNow)'), '5');
+    await tester.enterText(find.widgetWithText(TextField, 'Dec (°, JNow)'), '20');
+    Future<void> enter() async {
+      rig.told.clear();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await settle(tester);
+    }
+
+    void focusGoTo() => Focus.of(tester.element(find.text('GoTo'))).requestFocus();
+    focusGoTo();
     await tester.pump();
-    final before = FocusManager.instance.primaryFocus;
-    _hold(rig, 'mount');
+    final answer = _hold(rig, 'mount');
     _sleep(tester);
     await settle(tester);
-    expect(FocusManager.instance.primaryFocus, isNot(before));
+    await enter();
+    expect(rig.told, isEmpty);
+    answer.complete();
+    await settle(tester);
+    focusGoTo();
+    await tester.pump();
+    await enter();
+    expect(rig.told, ['${devicePath('mount')}/slew'], reason: 'the same key starts it once the mount answered');
     await closeLook(tester, shell);
+  });
+
+  testWidgets('Full: no device page gets shorter or moves while its device is awaited after a sleep', (tester) async {
+    final ports = [
+      for (var i = 0; i < 24; i++)
+        {'id': i, 'name': 'Port $i', 'value': 0, 'min': 0, 'max': 1, 'can_write': true},
+    ];
+    for (final device in [
+      'camera', 'mount', 'focuser', 'filterwheel', 'rotator', 'flat',
+      'weather', 'safety', 'dome', 'guider', 'switch', //
+    ]) {
+      final rig = FakeRig();
+      rig.answers[devicePath('safety')] = {
+        ...rig.answers[devicePath('safety')]! as Map<String, Object?>,
+        'safe': false,
+      };
+      final switches = rig.answers[devicePath('switch')]! as List<Object?>;
+      rig.answers[devicePath('switch')] = [
+        for (final s in switches) {...s! as Map<String, Object?>, 'ports': ports},
+      ];
+      final shell = await showLook(
+        tester,
+        Look.full,
+        rig,
+        socket: RigLink().call,
+        size: const Size(900, 500),
+      );
+      await openDevice(tester, shell, device);
+      final page = Scrollable.of(tester.element(find.byType(SettingsSectionHeader).last)).position;
+      // The list knows its length once its end is built.
+      for (var i = 0; i < 3; i++) {
+        page.jumpTo(page.maxScrollExtent);
+        await settle(tester);
+      }
+      final before = (page.pixels, page.maxScrollExtent);
+      final answer = _hold(rig, device);
+      _sleep(tester);
+      await settle(tester);
+      expect((page.pixels, page.maxScrollExtent), before, reason: device);
+      answer.complete();
+      await settle(tester);
+      expect((page.pixels, page.maxScrollExtent), before, reason: '$device, answered');
+      await closeLook(tester, shell);
+    }
+  });
+
+  testWidgets('Full: a setting below the guider card stays in its place while the guider is awaited', (tester) async {
+    final rig = FakeRig();
+    final shell = await showLook(tester, Look.full, rig, socket: RigLink().call, size: const Size(900, 700));
+    await openDevice(tester, shell, 'guider');
+    final host = find.text('Host');
+    final before = tester.getTopLeft(host);
+    final answer = _hold(rig, 'guider');
+    _sleep(tester);
+    await settle(tester);
+    expect(tester.getTopLeft(host), before);
+    expect(_shown(find.text('Guiding')), findsNothing);
+    answer.complete();
+    await settle(tester);
+    expect(tester.getTopLeft(host), before);
+    await closeLook(tester, shell);
+  });
+
+  testWidgets('Full: no switch takes a command until the switches answer, and the wheel is in view', (tester) async {
+    final rig = FakeRig();
+    final shell = await showLook(tester, Look.full, rig, socket: RigLink().call);
+    await openDevice(tester, shell, 'switch');
+    final port = find.descendant(of: find.byType(SwitchDeviceBody), matching: find.byType(Switch)).first;
+    final answer = _hold(rig, 'switch');
+    _sleep(tester);
+    await settle(tester);
+    expect(_shown(find.text('Dew A')), findsNothing);
+    expect(find.byType(AdaptiveProgressIndicator).hitTestable(), findsNothing, reason: 'a drag goes through it');
+    expect(_shown(find.byType(AdaptiveProgressIndicator)), findsOneWidget);
+    rig.told.clear();
+    await tester.tap(port, warnIfMissed: false);
+    await settle(tester);
+    expect(rig.told, isEmpty);
+    answer.complete();
+    await settle(tester);
+    await tester.tap(port);
+    await settle(tester);
+    expect(rig.told, hasLength(1));
+    await closeLook(tester, shell);
+  });
+
+  testWidgets('a read that fails just after a sleep is asked again twice, soon, and then with the poll', (tester) async {
+    for (final device in ['mount', 'safety', 'switch', 'guider']) {
+      final rig = FakeRig();
+      final link = RigLink();
+      // Simple reads the guider each 2 s by itself.
+      final shell = await showLook(tester, Look.full, rig, socket: link.call);
+      await openDevice(tester, shell, device);
+      int asked() => rig.asked.where((p) => p == devicePath(device)).length;
+      rig.silent.add(devicePath(device));
+      rig.asked.clear();
+      _sleep(tester);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      final first = asked();
+      await tester.pump(const Duration(seconds: 9));
+      expect(asked() - first, 2, reason: device);
+      await closeLook(tester, shell);
+
+      // One read lost, the rig well: no wait for the poll.
+      final (rig2, link2) = (FakeRig(), RigLink());
+      final again = await showLook(tester, Look.phone, rig2, socket: link2.call);
+      await openDevice(tester, again, device);
+      final window = deviceWindow(device);
+      rig2.silent.add(devicePath(device));
+      _sleep(tester);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(_in(window, 'Reading…'), findsOneWidget, reason: device);
+      rig2.silent.clear();
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(_in(window, 'Reading…'), findsNothing, reason: device);
+      await closeLook(tester, again);
+    }
   });
 
   testWidgets('Full: another device of the type that answers after a sleep does not get the typed text', (
@@ -494,7 +632,7 @@ void main() {
     });
     final shell = await showLook(tester, Look.full, rig, socket: RigLink().call);
     await openDevice(tester, shell, 'switch');
-    final reconnect = find.widgetWithText(TextButton, 'Reconnect');
+    final reconnect = _shown(find.widgetWithText(TextButton, 'Reconnect'));
     expect(reconnect, findsOneWidget);
     final answer = _hold(rig, 'switch');
     _sleep(tester);

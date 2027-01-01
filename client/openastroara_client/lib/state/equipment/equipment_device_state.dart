@@ -357,6 +357,7 @@ abstract class EquipmentDeviceNotifier<T extends EquipmentDeviceStatus>
           final wasConnected = last != null &&
               last.connectionState == EquipmentConnectionState.connected;
           final awaited = _awaited.awaits(deviceType);
+          _awaited.failed(deviceType, refresh);
           if (wasConnected || awaited) {
             // Nothing else polls a device that was not connected.
             if (!wasConnected) _armLive();

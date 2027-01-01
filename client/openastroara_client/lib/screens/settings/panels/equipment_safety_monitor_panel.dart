@@ -11,6 +11,7 @@ import '../../../state/settings/equipment_connection_state.dart';
 import '../../../state/settings/safety_policies_state.dart';
 import '../../../theme/ara_colors.dart';
 import '../../../widgets/equipment/equipment_connection_card.dart';
+import '../../../widgets/equipment/kept_device_part.dart';
 import '../../../widgets/equipment/equipment_time_format.dart';
 import '../../../widgets/settings/auto_connect_row.dart';
 import '../../../widgets/settings/section_load_state.dart';
@@ -42,7 +43,10 @@ class EquipmentSafetyMonitorPanel extends ConsumerWidget {
             weather != null
         ? simpleWeatherBreaches(l10n, weather, policies)
         : const <String>[];
-    final monitor = ref.watchReading(safetyMonitorProvider).current;
+    final reading = ref.watchReading(safetyMonitorProvider);
+    // Its reason keeps its room, unseen, until the monitor has answered (#2502).
+    final awaited = status is AsyncData && reading.old == OldReading.unread;
+    final monitor = awaited ? reading.last : reading.current;
     final monitorUnsafe =
         monitor != null && monitor.isConnected && !monitor.safe;
 
@@ -64,13 +68,21 @@ class EquipmentSafetyMonitorPanel extends ConsumerWidget {
               _SafetyBody(status: s, weatherUnsafe: breaches.isNotEmpty),
         ),
         if (monitorUnsafe || breaches.isNotEmpty) ...[
-          SettingsSectionHeader(l10n.deviceWhy),
+          KeptDevicePart(
+            awaited: awaited && breaches.isEmpty,
+            over: const SizedBox.shrink(),
+            child: SettingsSectionHeader(l10n.deviceWhy),
+          ),
           // An ASCOM safety monitor reports safe or unsafe, never why.
           if (monitorUnsafe)
-            _Reason(
-              Icons.sensors,
-              l10n.deviceMonitorNoReason(
-                monitor.name.isEmpty ? l10n.shellSafetyMonitor : monitor.name,
+            KeptDevicePart(
+              awaited: awaited,
+              over: const SizedBox.shrink(),
+              child: _Reason(
+                Icons.sensors,
+                l10n.deviceMonitorNoReason(
+                  monitor.name.isEmpty ? l10n.shellSafetyMonitor : monitor.name,
+                ),
               ),
             ),
           for (final b in breaches)

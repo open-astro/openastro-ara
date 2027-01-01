@@ -45,6 +45,16 @@ class _SimpleNoReadingState extends State<SimpleNoReading> {
   @override
   void initState() {
     super.initState();
+    _remember();
+  }
+
+  @override
+  void didUpdateWidget(SimpleNoReading old) {
+    super.didUpdateWidget(old);
+    if (_scroll == null) _remember();
+  }
+
+  void _remember() {
     if (widget.old == null) return;
     _scroll = context.findAncestorStateOfType<ScrollableState>()?.position;
     _place = _scroll?.pixels ?? 0;

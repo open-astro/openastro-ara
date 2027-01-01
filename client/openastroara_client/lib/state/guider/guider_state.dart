@@ -383,8 +383,11 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
             _missed.clear();
             state = next;
             _awaited.answered(EquipmentDeviceType.guider);
-          } else if (_missed.missed(known: state is AsyncData<GuiderStatus?>)) {
-            state = next;
+          } else {
+            _awaited.failed(EquipmentDeviceType.guider, refresh);
+            if (_missed.missed(known: state is AsyncData<GuiderStatus?>)) {
+              state = next;
+            }
           }
         }
         _live.again();

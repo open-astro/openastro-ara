@@ -308,10 +308,11 @@ class SwitchListNotifier extends AsyncNotifier<List<SwitchDevice>> {
           _missed.clear();
           state = next;
           _awaited.answered(EquipmentDeviceType.switchDevice);
-        } else if (_missed.missed(
-          known: state is AsyncData<List<SwitchDevice>>,
-        )) {
-          state = next;
+        } else {
+          _awaited.failed(EquipmentDeviceType.switchDevice, refresh);
+          if (_missed.missed(known: state is AsyncData<List<SwitchDevice>>)) {
+            state = next;
+          }
         }
         _live.again();
       }

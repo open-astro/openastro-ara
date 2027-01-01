@@ -182,10 +182,11 @@ class _CoolerControlsState extends ConsumerState<CoolerControls> {
       children: [
         SettingsSectionHeader(l10n.coolerHeader),
         _row(l10n.deviceCurrentTemperature, temperature),
-        if (now?.coolerPowerPct != null)
-          _row(l10n.coolerPower, '${now!.coolerPowerPct!.toStringAsFixed(0)} %'),
-        if (now != null && now.coolerOn && now.coolerSetpointC != null)
-          _row(l10n.coolerCoolingTo, '${l10n.decimal(now.coolerSetpointC!, 1)} °C'),
+        // Old, a row keeps its room and shows no value.
+        if (s.coolerPowerPct case final power?)
+          _row(l10n.coolerPower, now == null ? '—' : '${power.toStringAsFixed(0)} %'),
+        if (s.coolerSetpointC case final target? when s.coolerOn)
+          _row(l10n.coolerCoolingTo, now == null ? '—' : '${l10n.decimal(target, 1)} °C'),
         // Cooler on/off.
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),

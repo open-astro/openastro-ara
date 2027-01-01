@@ -20,6 +20,7 @@ import '../../../widgets/equipment/device_driver_rows.dart';
 import '../../../widgets/equipment/alpaca_chooser_dialog.dart';
 import '../../../widgets/equipment/equipment_state_chip.dart'
     show EquipmentWaitingNote;
+import '../../../widgets/equipment/kept_device_part.dart';
 import '../../../widgets/equipment/switch_device_body.dart';
 import '../../../widgets/settings/auto_connect_row.dart';
 import '../../../widgets/settings/settings_row.dart';
@@ -109,12 +110,15 @@ class _EquipmentSwitchPanelState extends ConsumerState<EquipmentSwitchPanel> {
     final awaited = ref.watch(
       awaitedAnswersProvider.select((a) => a.containsKey(switchListProvider)),
     );
-    final old = oldReading(linkUp: true, readFailed: read.hasError, waiting: awaited);
-    // The page says itself that there is no link.
-    final switches = old == OldReading.unread
-        ? const AsyncLoading<List<SwitchDevice>>()
-        : read;
     final serverUp = ref.watch(serverLinkUpProvider);
+    final old = oldReading(linkUp: serverUp, readFailed: read.hasError, waiting: awaited);
+    final unread = old == OldReading.unread && read is AsyncData;
+    Widget kept(Widget part, {Key? key}) => KeptDevicePart(
+      key: key,
+      awaited: unread,
+      over: const SizedBox.shrink(),
+      child: part,
+    );
     // Only offer Reconnect while no switch is currently connected/connecting —
     // reconnectAll re-dispatches every remembered switch, and re-connecting one
     // that's live can tear it down if Ara's remembered UniqueId differs
@@ -122,7 +126,7 @@ class _EquipmentSwitchPanelState extends ConsumerState<EquipmentSwitchPanel> {
     // (every() is true) still offers it — that's the post-power-cycle case.
     final canReconnect =
         serverUp &&
-        switches.maybeWhen(
+        read.maybeWhen(
           data: (list) => list.every(
             (d) =>
                 d.connectionState != SwitchConnectionState.connected &&
@@ -130,7 +134,7 @@ class _EquipmentSwitchPanelState extends ConsumerState<EquipmentSwitchPanel> {
           ),
           orElse: () => false,
         );
-    return ListView(
+    final page = ListView(
       padding: const EdgeInsets.all(24),
       children: [
         // On a small phone or with large text the buttons go under the title.
@@ -144,10 +148,12 @@ class _EquipmentSwitchPanelState extends ConsumerState<EquipmentSwitchPanel> {
                 // Reconnect every switch the daemon remembers (e.g. after a gear
                 // power-cycle) without re-discovering each one.
                 if (canReconnect)
-                  TextButton.icon(
-                    onPressed: () => _reconnectAll(context),
-                    icon: const Icon(Icons.refresh, size: 18),
-                    label: Text(l10n.shellReconnect),
+                  kept(
+                    TextButton.icon(
+                      onPressed: () => _reconnectAll(context),
+                      icon: const Icon(Icons.refresh, size: 18),
+                      label: Text(l10n.shellReconnect),
+                    ),
                   ),
                 TextButton.icon(
                   onPressed: () => _addSwitch(context),
@@ -179,7 +185,7 @@ class _EquipmentSwitchPanelState extends ConsumerState<EquipmentSwitchPanel> {
             ),
           )
         else
-          ...switch (switches) {
+          ...switch (read) {
             // The list keeps up through a missed poll; an error means that it
             // is old, and an old card would show a state (#2502).
             AsyncValue(failure: final error?) => [
@@ -193,9 +199,10 @@ class _EquipmentSwitchPanelState extends ConsumerState<EquipmentSwitchPanel> {
             // Not the cards of the rig before, while a new one is read.
             AsyncData(:final value) => [
               if (value.isEmpty)
-                const _EmptyState()
+                kept(const _EmptyState())
               else
-                for (final d in value) _SwitchCard(device: d),
+                for (final d in value)
+                  kept(_SwitchCard(device: d), key: ValueKey(d.deviceId)),
             ],
             _ => const [
               Padding(
@@ -204,6 +211,16 @@ class _EquipmentSwitchPanelState extends ConsumerState<EquipmentSwitchPanel> {
               ),
             ],
           },
+      ],
+    );
+    return Stack(
+      children: [
+        page,
+        // In the middle of what is seen: a card can be longer than the screen.
+        if (unread)
+          const Positioned.fill(
+            child: IgnorePointer(child: DeviceReadingWheel()),
+          ),
       ],
     );
   }
