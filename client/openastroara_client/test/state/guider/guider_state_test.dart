@@ -144,8 +144,8 @@ class _BlipAfterConnectApi extends _SettlingGuiderApi {
 }
 
 void main() {
-  // connect() re-reads while connecting; no real waits in tests.
-  setUp(() => GuiderStatusNotifier.settleInterval = Duration.zero);
+  // connect() re-reads while connecting, for 60 of these; short waits in tests.
+  setUp(() => GuiderStatusNotifier.settleInterval = const Duration(milliseconds: 10));
 
   group('guiderStatusProvider', () {
     const server = AraServer(hostname: 'h', port: 5555);

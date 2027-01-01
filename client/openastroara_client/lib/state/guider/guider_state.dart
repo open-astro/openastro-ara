@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -114,6 +115,9 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
   @visibleForTesting
   static Duration settleInterval = const Duration(milliseconds: 250);
 
+  /// Whether the app is still on the rig that it was on at [gen].
+  bool _onRig(int gen) => ref.mounted && gen == _generation;
+
   Future<void> connect({String? host, int? port}) async {
     // Re-entrancy guard: ignore a second call while one is in flight (loading),
     // so a double-tap doesn't fire two daemon requests with a racing refresh.
@@ -121,6 +125,7 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
     final api = ref.read(guiderApiProvider);
     if (api == null) return;
     state = const AsyncValue<GuiderStatus?>.loading();
+    final gen = _generation;
     // No explicit target → the PROFILE's phd2 host/port, fetched fresh from
     // the daemon (the authoritative copy). Hardcoding kDefaultGuiderHost here
     // sent every chip-dialog connect to localhost:4400 and bypassed a remote
@@ -143,26 +148,27 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
     } catch (e, st) {
       // Surface a failed connect as an error state so the UI can show it; a
       // bare throw here would leave the notifier on its stale prior value.
-      if (ref.mounted) state = AsyncValue<GuiderStatus?>.error(e, st);
+      if (_onRig(gen)) state = AsyncValue<GuiderStatus?>.error(e, st);
       return;
     }
-    // The active server may have changed during the await, disposing this
-    // notifier; don't write to a disposed notifier.
-    if (!ref.mounted) return;
+    // The active server may have changed during the await: another rig's status
+    // is not for this connect to write.
+    if (!_onRig(gen)) return;
+    final waited = clock.stopwatch()..start();
     // Refresh against the SAME client we just acted on — re-reading the provider
     // could pick up a different server if the active one changed in between.
     await refresh(api);
     // The connect is 202-Accepted and nothing else polls the guider, so read
-    // until it settles (the rig takes ~50 ms; 15 s at most) rather than stay on Connecting….
-    for (var i = 0; i < 60; i++) {
+    // until it settles (the rig takes ~50 ms; no new round after 15 s) rather than stay on Connecting….
+    while (waited.elapsed < settleInterval * 60) {
       // A read that failed says nothing of the connect: read on.
-      if (!ref.mounted ||
+      if (!_onRig(gen) ||
           !state.hasError &&
               state.value?.connectionState != GuiderConnectionState.connecting) {
         return;
       }
       await Future<void>.delayed(settleInterval);
-      if (!ref.mounted) return;
+      if (!_onRig(gen)) return;
       await refresh(api);
     }
   }
@@ -172,13 +178,14 @@ class GuiderStatusNotifier extends AsyncNotifier<GuiderStatus?> {
     final api = ref.read(guiderApiProvider);
     if (api == null) return;
     state = const AsyncValue<GuiderStatus?>.loading();
+    final gen = _generation;
     try {
       await api.disconnect();
     } catch (e, st) {
-      if (ref.mounted) state = AsyncValue<GuiderStatus?>.error(e, st);
+      if (_onRig(gen)) state = AsyncValue<GuiderStatus?>.error(e, st);
       return;
     }
-    if (!ref.mounted) return;
+    if (!_onRig(gen)) return;
     await refresh(api);
   }
 

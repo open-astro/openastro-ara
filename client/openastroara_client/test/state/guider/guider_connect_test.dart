@@ -1,0 +1,135 @@
+import 'dart:async';
+
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:openastroara/models/guider_status.dart';
+import 'package:openastroara/models/ws_event.dart';
+import 'package:openastroara/services/guider_api.dart';
+import 'package:openastroara/state/guider/guider_state.dart';
+import 'package:openastroara/state/ws/ws_providers.dart';
+
+/// #2502 — a Connect or Disconnect of the guider ends with its rig, and in time.
+
+class _Guider extends Fake implements GuiderClient {
+  _Guider(this.state, {this.readTakes = Duration.zero});
+
+  GuiderConnectionState state;
+  Duration readTakes;
+  var readFails = false;
+  var reads = 0;
+
+  /// The answer to a Connect or Disconnect, at once while null.
+  Completer<void>? command;
+
+  @override
+  Future<GuiderStatus?> getStatus() async {
+    reads++;
+    await Future<void>.delayed(readTakes);
+    if (readFails) throw StateError('no answer');
+    return GuiderStatus(
+      deviceId: 'g',
+      name: 'Guider',
+      connectionState: state,
+      runtimeState: GuiderRuntimeState.stopped,
+    );
+  }
+
+  @override
+  Future<void> connect({String host = '', int port = 0}) async => command?.future;
+
+  @override
+  Future<void> disconnect() async => command?.future;
+
+  /// As a closed client does.
+  @override
+  void close() => readFails = true;
+}
+
+class _Rig extends Notifier<_Guider> {
+  @override
+  _Guider build() => _Guider(GuiderConnectionState.disconnected);
+  void go(_Guider guider) => state = guider;
+}
+
+final _rig = NotifierProvider<_Rig, _Guider>(_Rig.new);
+
+void main() {
+  void run(void Function(FakeAsync time, ProviderContainer c, List<AsyncValue<GuiderStatus?>> seen) body) =>
+      fakeAsync((time) {
+        final c = ProviderContainer(overrides: [
+          guiderApiProvider.overrideWith((ref) {
+            final guider = ref.watch(_rig);
+            ref.onDispose(guider.close);
+            return guider;
+          }),
+          wsEventsProvider.overrideWith((ref) => const Stream<WsEvent>.empty()),
+        ]);
+        final seen = <AsyncValue<GuiderStatus?>>[];
+        c.listen(guiderStatusProvider, (_, next) => seen.add(next));
+        time.elapse(const Duration(seconds: 1));
+        body(time, c, seen);
+        c.dispose();
+        time.elapse(const Duration(minutes: 1));
+      });
+
+  for (final (how, other) in [
+    ('connects', () => _Guider(GuiderConnectionState.connecting)),
+    (
+      'is slow',
+      () => _Guider(GuiderConnectionState.connected, readTakes: const Duration(seconds: 3)),
+    ),
+  ]) {
+    test('a Connect that waits ends with its rig: the new one $how and gets no error', () => run((time, c, seen) {
+      final first = c.read(_rig)..state = GuiderConnectionState.connecting;
+      unawaited(c.read(guiderStatusProvider.notifier).connect());
+      time.elapse(const Duration(seconds: 2));
+      final reads = first.reads;
+      seen.clear();
+      final second = other();
+      c.read(_rig.notifier).go(second);
+      time.elapse(const Duration(seconds: 20));
+      expect(seen.where((s) => s.hasError), isEmpty);
+      expect(c.read(guiderStatusProvider).value?.connectionState, second.state);
+      expect(first.reads, reads);
+    }));
+  }
+
+  for (final (how, send) in <(String, Future<void> Function(GuiderStatusNotifier))>[
+    ('Connect', (n) => n.connect()),
+    ('Disconnect', (n) => n.disconnect()),
+  ]) {
+    for (final (ends, end) in <(String, void Function(Completer<void>))>[
+      ('fails', (answer) => answer.completeError(StateError('closed'))),
+      ('is accepted', (answer) => answer.complete()),
+    ]) {
+      test('a $how that $ends after a change of rig is no error of the new rig', () => run((time, c, seen) {
+        final first = c.read(_rig);
+        final answer = first.command = Completer();
+        final reads = first.reads;
+        unawaited(send(c.read(guiderStatusProvider.notifier)));
+        time.elapse(const Duration(seconds: 1));
+        c.read(_rig.notifier).go(_Guider(GuiderConnectionState.connected));
+        time.elapse(const Duration(seconds: 1));
+        seen.clear();
+        end(answer);
+        time.elapse(const Duration(seconds: 1));
+        expect(seen, isEmpty);
+        expect(first.reads, reads);
+        expect(c.read(guiderStatusProvider).value?.isConnected, isTrue);
+      }));
+    }
+  }
+
+  test('a Connect whose reads hang asks for no more after 15 s', () => run((time, c, seen) {
+    final guider = c.read(_rig)
+      ..readTakes = const Duration(seconds: 8)
+      ..readFails = true;
+    var done = false;
+    final before = guider.reads;
+    unawaited(c.read(guiderStatusProvider.notifier).connect().whenComplete(() => done = true));
+    time.elapse(const Duration(seconds: 17));
+    expect(done, isTrue);
+    expect(guider.reads - before, 2);
+  }));
+}
