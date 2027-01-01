@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +13,8 @@ import 'package:openastroara/services/ws_event_stream.dart' show WsConnectionSta
 import 'package:openastroara/state/rig_read.dart';
 import 'package:openastroara/state/sequencer/sequence_list_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
+
+import '../../support/rig_errors.dart';
 
 /// Fake whose `list()` returns a future the test completes by hand, so the
 /// refresh-race ordering is fully controllable. Lifecycle ops are unused here.
@@ -62,12 +63,12 @@ class _FakeSeqClient implements SequenceClient {
   // When true, getRunState throws — to exercise the refresh-failure path.
   bool throwOnRead = false;
   int runReads = 0;
+  Object readError = rigNoAnswer;
   @override
   Future<SequenceRunStateInfo?> getRunState(String id) async {
     runReads++;
     if (throwOnRead) {
-      throw DioException.connectionTimeout(
-          timeout: const Duration(seconds: 3), requestOptions: RequestOptions());
+      throw readError;
     }
     // The gate only holds the read in flight; its completion value is unused.
     if (runStateGate != null) await runStateGate!.future;
@@ -773,6 +774,13 @@ void main() {
       time.elapse(const Duration(milliseconds: 1));
       expect(fake.runReads, asked + 1);
       expect(started(), DateTime.utc(2026));
+
+      fake.readError = rigAnswers(404);
+      failARead();
+      final refused = fake.runReads;
+      time.elapse(kRigReadRetry * 2);
+      expect(fake.runReads, refused, reason: 'a later try is refused too');
+      fake.readError = rigNoAnswer;
 
       failARead();
       link.add(WsConnectionState.reconnecting);

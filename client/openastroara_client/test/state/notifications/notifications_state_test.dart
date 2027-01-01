@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +13,8 @@ import 'package:openastroara/state/notifications/notifications_state.dart';
 import 'package:openastroara/state/rig_read.dart';
 import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
+
+import '../../support/rig_errors.dart';
 
 class _FakeSavedServerService implements SavedServerService {
   _FakeSavedServerService(List<AraServer> stored) : _stored = [...stored];
@@ -52,6 +53,7 @@ class _FakeClient implements NotificationsClient {
   final List<String> dismissed = <String>[];
   bool failMutations = false;
   bool failReads = false;
+  Object readError = rigNoAnswer;
   /// When true, serves [items] in pages of [limit] like the real server.
   bool paginate = false;
 
@@ -63,8 +65,7 @@ class _FakeClient implements NotificationsClient {
   }) async {
     reads++;
     if (failReads) {
-      throw DioException.connectionTimeout(
-          timeout: const Duration(seconds: 3), requestOptions: RequestOptions());
+      throw readError;
     }
     if (!paginate) {
       return CursorPage(items: items, nextCursor: null, hasMore: false);
@@ -332,6 +333,7 @@ void main() {
       time.elapse(Duration.zero);
     }
 
+    // All within a minute: the inbox reads by itself after that.
     failARead();
     client
       ..failReads = false
@@ -343,11 +345,23 @@ void main() {
     expect(client.reads, asked + 1);
     expect(container.read(notificationInboxProvider).value, hasLength(2));
 
+    client.readError = rigAnswers(503);
+    failARead();
+    final busy = client.reads;
+    time.elapse(kRigReadRetry);
+    expect(client.reads, busy + 1, reason: 'a rig in trouble can answer later');
+    client.readError = rigAnswers(403);
+    failARead();
+    final refused = client.reads;
+    time.elapse(kRigReadRetry);
+    expect(client.reads, refused, reason: 'a later try is refused too');
+    client.readError = rigNoAnswer;
+
     failARead();
     link.add(WsConnectionState.reconnecting);
     time.elapse(Duration.zero);
     final reads = client.reads;
-    time.elapse(kRigReadRetry * 2);
+    time.elapse(kRigReadRetry);
     expect(client.reads, reads, reason: 'no link: nobody to ask');
 
     link.add(WsConnectionState.connected);

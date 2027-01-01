@@ -11,7 +11,7 @@ import '../../models/ws_event.dart';
 import '../../services/refusal.dart';
 import '../../services/sequence_api.dart';
 import '../../services/ws_event_stream.dart' show WsConnectionState;
-import '../rig_read.dart' show kRigReadRetry;
+import '../rig_read.dart' show kRigReadRetry, rigCanAnswerLater;
 import '../saved_server_state.dart';
 import '../ws/ws_providers.dart';
 
@@ -329,7 +329,7 @@ class SequenceRunStateNotifier extends AsyncNotifier<SequenceRunStateInfo?> {
       // it can be the only signal that e.g. completedUtc never reloaded.
       developer.log('run-state refresh failed',
           name: 'sequencer', error: next.error, stackTrace: next.stackTrace);
-      if (ref.read(serverLinkUpProvider)) {
+      if (ref.read(serverLinkUpProvider) && rigCanAnswerLater(next.error)) {
         _readAgain = Timer(kRigReadRetry, refresh);
       }
     } else if (since.isEmpty) {

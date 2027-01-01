@@ -6,7 +6,7 @@ import '../../models/server.dart';
 import '../../models/ws_event_types.dart';
 import '../../services/notifications_api.dart';
 import '../../services/ws_event_stream.dart';
-import '../rig_read.dart' show kRigReadRetry;
+import '../rig_read.dart' show kRigReadRetry, rigCanAnswerLater;
 import '../saved_server_state.dart';
 import '../ws/ws_providers.dart';
 
@@ -130,7 +130,7 @@ class NotificationInboxNotifier extends AsyncNotifier<List<AraNotification>?> {
       } else {
         // A list that is there stays: no answer says nothing of it (#2502).
         if (!state.hasValue) state = AsyncError(next.error!, next.stackTrace!);
-        if (ref.read(serverLinkUpProvider)) {
+        if (ref.read(serverLinkUpProvider) && rigCanAnswerLater(next.error)) {
           _retry = Timer(kRigReadRetry, refresh);
         }
       }

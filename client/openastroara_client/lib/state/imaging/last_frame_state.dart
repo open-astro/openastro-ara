@@ -19,7 +19,8 @@ class LastCapturedFrameId extends Notifier<String?> {
     ref.listen(newestFrameProvider, (_, frame) {
       if (frame != null) state = frame.id;
     });
-    return null;
+    // It can be there already: another page asked first.
+    return ref.read(newestFrameProvider)?.id;
   }
 
   void set(String id) => state = id;

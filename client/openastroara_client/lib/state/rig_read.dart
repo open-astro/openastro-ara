@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:clock/clock.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,6 +10,11 @@ import 'ws/ws_providers.dart';
 /// How long until a rig that did not answer is asked again.
 const kRigReadRetry = Duration(seconds: 10);
 
+/// Whether a later try of a failed read can help: the rig did not answer, or was
+/// in trouble (a 5xx). What it refuses once it refuses again.
+bool rigCanAnswerLater(Object? error) =>
+    error is DioException && (error.response?.statusCode ?? 500) >= 500;
+
 /// #2502 — what the rig says of itself, for a notifier that follows it by
 /// events. Events are missed while the link is down or the app is away, so the
 /// rig is asked once when its link comes up, and once by [again] when the app
@@ -16,7 +22,7 @@ const kRigReadRetry = Duration(seconds: 10);
 ///
 /// Make one in the notifier's `build`; it ends with that build. The last
 /// question asked is the one that counts. No answer changes nothing, and the
-/// rig is asked again after [kRigReadRetry].
+/// rig is asked again after [kRigReadRetry] if that can help.
 class RigRead<T> {
   RigRead(
     this._ref, {
@@ -73,7 +79,9 @@ class RigRead<T> {
       if (asked == _asked) _show(answer, {..._heard.keys});
     } catch (e) {
       debugPrint('[$_what] could not ask the rig: $e');
-      if (asked == _asked) _retry = Timer(kRigReadRetry, again);
+      if (asked == _asked && rigCanAnswerLater(e)) {
+        _retry = Timer(kRigReadRetry, again);
+      }
     }
   }
 }

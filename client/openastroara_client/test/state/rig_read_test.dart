@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:dio/dio.dart';
 import 'package:clock/clock.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,9 +9,7 @@ import 'package:openastroara/services/ws_event_stream.dart'
 import 'package:openastroara/state/rig_read.dart';
 import 'package:openastroara/state/ws/ws_providers.dart';
 
-/// What the APIs throw when the rig does not answer.
-final _noAnswer = DioException.connectionTimeout(
-    timeout: const Duration(seconds: 3), requestOptions: RequestOptions());
+import '../support/rig_errors.dart';
 
 /// One question of a [RigRead] at a time, answered by hand.
 class _Rig {
@@ -103,7 +100,7 @@ void main() {
 
   test('no answer shows nothing, and the next one counts', () => withRig((rig, time) {
     link(rig, time, up: true);
-    rig.asked[0].completeError(_noAnswer);
+    rig.asked[0].completeError(rigNoAnswer);
     time.elapse(Duration.zero);
     expect(rig.shown, isEmpty);
     unawaited(rig.read.again());
@@ -115,7 +112,7 @@ void main() {
   test('a read that failed is tried again until it is answered', () => withRig((rig, time) {
     link(rig, time, up: true);
     for (var i = 0; i < 2; i++) {
-      rig.asked[i].completeError(_noAnswer);
+      rig.asked[i].completeError(rigNoAnswer);
       time.elapse(kRigReadRetry);
       expect(rig.asked, hasLength(i + 2));
     }
@@ -127,20 +124,20 @@ void main() {
 
   test('a new question, a lost link and the end of the page call the retry off', () => withRig((rig, time) {
     link(rig, time, up: true);
-    rig.asked.last.completeError(_noAnswer);
+    rig.asked.last.completeError(rigNoAnswer);
     time.elapse(Duration.zero);
     unawaited(rig.read.again());
     time.elapse(kRigReadRetry * 2);
     expect(rig.asked, hasLength(2));
 
-    rig.asked.last.completeError(_noAnswer);
+    rig.asked.last.completeError(rigNoAnswer);
     time.elapse(Duration.zero);
     link(rig, time, up: false);
     time.elapse(kRigReadRetry * 2);
     expect(rig.asked, hasLength(2));
 
     link(rig, time, up: true);
-    rig.asked.last.completeError(_noAnswer);
+    rig.asked.last.completeError(rigNoAnswer);
     time.elapse(Duration.zero);
     rig.container.dispose();
     expect(time.pendingTimers, isEmpty);
@@ -156,5 +153,12 @@ void main() {
     rig.asked.last.complete('after');
     time.elapse(Duration.zero);
     expect(rig.shown.single.$2, isEmpty);
+  }));
+
+  test('a read that the rig refuses is not tried again', () => withRig((rig, time) {
+    link(rig, time, up: true);
+    rig.asked.last.completeError(rigAnswers(404));
+    time.elapse(kRigReadRetry * 2);
+    expect(rig.asked, hasLength(1));
   }));
 }

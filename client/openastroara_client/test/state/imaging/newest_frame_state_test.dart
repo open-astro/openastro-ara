@@ -162,4 +162,11 @@ void main() {
     await pumpEventQueue();
     expect(ofRun(), isNull);
   });
+
+  test('Live that opens after the answer shows the frame too', () async {
+    frames.frame = _frame('tonight', _night.subtract(const Duration(hours: 1)));
+    app.listen(runLatestFrameProvider, (_, _) {});
+    await pumpEventQueue();
+    expect(shown(), 'tonight');
+  });
 }
