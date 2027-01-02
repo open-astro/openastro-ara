@@ -9662,6 +9662,36 @@
       }
     }
   },
+  "firstRunRemoteRigs": "Your rigs through Tailscale",
+  "@firstRunRemoteRigs": {
+    "description": "First-run screen: heading over the rigs remembered by their Tailscale name (#2552)"
+  },
+  "firstRunForgetRemote": "Forget {host}",
+  "@firstRunForgetRemote": {
+    "description": "First-run screen: tooltip of the button that removes a remembered Tailscale name",
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "firstRunRememberRemote": "Remember this Tailscale name on this device",
+  "@firstRunRememberRemote": {
+    "description": "First-run screen: checkbox, off at first; the app then lists the rig at the next start"
+  },
+  "firstRunRemoteAnotherRig": "This is not the rig you saved here as {name}. It was set up again, or the name belongs to another computer now. Continue only if it is yours.",
+  "@firstRunRemoteAnotherRig": {
+    "description": "First-run screen: the rig that answers at a remembered Tailscale name has another id",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "firstRunRemoteNoAnswer": "Check that Tailscale is on, here and on the rig, and that both are in the same Tailscale network.",
+  "@firstRunRemoteNoAnswer": {
+    "description": "First-run screen: hint under a failed connection to a Tailscale name"
+  },
   "firstRunConnectionFailed": "Connection failed: {address}",
   "@firstRunConnectionFailed": {
     "description": "First-run screen: handshake failed",

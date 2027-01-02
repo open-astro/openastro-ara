@@ -8181,6 +8181,27 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String get firstRunRemoteRigs => 'Your rigs through Tailscale';
+
+  @override
+  String firstRunForgetRemote(String host) {
+    return 'Forget $host';
+  }
+
+  @override
+  String get firstRunRememberRemote =>
+      'Remember this Tailscale name on this device';
+
+  @override
+  String firstRunRemoteAnotherRig(String name) {
+    return 'This is not the rig you saved here as $name. It was set up again, or the name belongs to another computer now. Continue only if it is yours.';
+  }
+
+  @override
+  String get firstRunRemoteNoAnswer =>
+      'Check that Tailscale is on, here and on the rig, and that both are in the same Tailscale network.';
+
+  @override
   String firstRunConnectionFailed(String address) {
     return 'Connection failed: $address';
   }
@@ -23656,6 +23677,27 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String firstRunConnecting(String address) {
     return 'Conectando a $address…';
   }
+
+  @override
+  String get firstRunRemoteRigs => 'Seus setups pelo Tailscale';
+
+  @override
+  String firstRunForgetRemote(String host) {
+    return 'Esquecer $host';
+  }
+
+  @override
+  String get firstRunRememberRemote =>
+      'Lembrar este nome do Tailscale neste dispositivo';
+
+  @override
+  String firstRunRemoteAnotherRig(String name) {
+    return 'Este não é o setup que você salvou aqui como $name. Ele foi configurado de novo, ou o nome agora é de outro computador. Continue somente se for o seu.';
+  }
+
+  @override
+  String get firstRunRemoteNoAnswer =>
+      'Verifique se o Tailscale está ligado, aqui e no setup, e se os dois estão na mesma rede do Tailscale.';
 
   @override
   String firstRunConnectionFailed(String address) {

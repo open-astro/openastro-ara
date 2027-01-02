@@ -102,6 +102,11 @@ you close Ara. Much of Standard is still in English only.
 1. Start the daemon (it listens on port `5555` and announces itself on the LAN via mDNS).
 2. Open the app. On first run it scans for daemons; pick yours (or add it by hostname/IP if your
    network blocks mDNS).
+   **From another network, through Tailscale:** with Tailscale on both this device and the rig, type the
+   rig's full Tailscale name (it ends in `.ts.net`) and press **Use**. Tick **Remember this Tailscale name
+   on this device** before **Continue**, and the rig is listed on this screen from then on. Ara does not connect
+   to it by itself: tap it. The bin beside it forgets the name. If a different rig answers at a remembered
+   name, the screen says so.
 3. The app claims the **control slot**: one client drives the daemon at a time. A second client that
    connects can request a takeover — you'll get an Allow/Keep-connected prompt on the current one.
    Everything is LAN-only in v0.0.1 (no TLS/auth) — treat the network as trusted, or VPN into it.

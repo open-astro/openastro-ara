@@ -1,0 +1,2 @@
+### Added (connection)
+- **The app can remember a rig by its Tailscale name** (connection, #2552): type the full name of the rig (it ends in `.ts.net`) on the connect screen and tick **Remember this Tailscale name on this device**. The rig is then listed there at each start, ready for one tap, and the bin beside it forgets it. Ara never connects through Tailscale by itself. It says so when a different rig answers at the name, and when Tailscale may be off.
