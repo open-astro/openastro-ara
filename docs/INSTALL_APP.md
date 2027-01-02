@@ -6,7 +6,7 @@ This page is for people who want to use Ara and not build it. You need two parts
 - **Ara Server** on the computer at the telescope: see [DEPLOY.md](DEPLOY.md#quick-start).
 - **The app** on the computer that you sit at: this page.
 
-**There is no release yet.** From the first one on, the app is on the
+**The first release is a beta.** The app is on the
 [releases page](https://github.com/open-astro/openastro-ara/releases), under the notes of its
 version. It is free for everyone.
 

@@ -10,8 +10,8 @@ The Flutter client (`OpenAstroAra.Client`) runs on macOS, iOS, Android, Windows,
 
 Each Ara release has a ready-made server package for the rig's computer, on the
 [OpenAstro apt repository](https://apt.openastro.net). It is free for everyone.
-**There is no release yet**: until the first one is out,
-[build the package yourself](#build-the-package-yourself).
+**The first release is a beta**, and it is only in the beta area. Do step 1, then add that area
+(see [Betas](#betas)), then go on with step 2. There is no stable release yet.
 
 ```bash
 # 1. On the rig: add the OpenAstro apt repository, once. Skip this if you already

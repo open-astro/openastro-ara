@@ -320,7 +320,7 @@ Instead, each release of Ara Server names the Guider that it was tested with, in
 `packaging/debian/DEBIAN/control.template`:
 
 ```
-Recommends: alpacabridge, openastro-guider (>= 3.2.0~)
+Recommends: alpacabridge, openastro-guider (>= 3.2.1~)
 ```
 
 So `apt upgrade` and `apt install openastroara-server` bring a Guider that is too old up to date together
