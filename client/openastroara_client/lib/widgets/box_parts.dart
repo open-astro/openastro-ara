@@ -34,6 +34,9 @@ String boxProblemWords(
       BoxProblem.clockWrong => l10n.boxProblemClock,
       BoxProblem.notEnoughSpace => l10n.boxProblemSpace,
       BoxProblem.aptRefused => l10n.boxProblemApt,
+      // Only Tailscale's installation sends these two.
+      BoxProblem.aptFailed => l10n.remoteProblemApt,
+      BoxProblem.notSupported => l10n.remoteNotSupported,
       BoxProblem.startFailed => l10n.boxProblemStart,
       BoxProblem.interrupted => l10n.boxProblemInterrupted,
       BoxProblem.internal ||

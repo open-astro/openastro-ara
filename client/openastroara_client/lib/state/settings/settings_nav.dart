@@ -60,6 +60,7 @@ class SettingsPanelInfo {
 }
 
 String _updates(AppLocalizations l10n) => l10n.softwareTitle;
+String _remoteAccess(AppLocalizations l10n) => l10n.remoteTitle;
 String _whenSomethingBreaks(AppLocalizations l10n) => l10n.settingsWhenSomethingBreaks;
 
 class SettingsGroup {
@@ -266,6 +267,11 @@ const List<SettingsGroup> settingsTree = <SettingsGroup>[
       SettingsPanelInfo(
         id: 'app.updates',
         words: _updates,
+        groupId: 'system',
+      ),
+      SettingsPanelInfo(
+        id: 'app.remote',
+        words: _remoteAccess,
         groupId: 'system',
       ),
       SettingsPanelInfo(

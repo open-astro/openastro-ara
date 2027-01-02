@@ -102,7 +102,8 @@ you close Ara. Much of Standard is still in English only.
 1. Start the daemon (it listens on port `5555` and announces itself on the LAN via mDNS).
 2. Open the app. On first run it scans for daemons; pick yours (or add it by hostname/IP if your
    network blocks mDNS).
-   **From another network, through Tailscale:** with Tailscale on both this device and the rig, type the
+   **From another network, through Tailscale:** with Tailscale on both this device and the rig (**Settings,
+   Remote access** sets up the rig), type the
    rig's full Tailscale name (it ends in `.ts.net`) and press **Use**. Tick **Remember this Tailscale name
    on this device** before **Continue**, and the rig is listed on this screen from then on. Ara does not connect
    to it by itself: tap it. The bin beside it forgets the name. If a different rig answers at a remembered
@@ -1208,6 +1209,30 @@ themselves where possible, and the page says so.
   update has no way back to the old version.
 - Without internet at a dark site nothing changes: the page shows what is installed, and Ara works.
 - The app itself is not updated here. If it is older than Ara on the SBC, it says so.
+
+### Reaching the rig from another network
+
+**Settings, Remote access** connects the rig's computer (the SBC) to Tailscale, a private network between
+your own devices. You then reach the rig from anywhere, without a change to your router. You need a
+Tailscale account.
+
+1. Press **Turn on**. The SBC installs Tailscale, which needs internet on the SBC and can take a few minutes.
+2. Press **Open the sign-in page**, or scan the code with another device, and sign in. The page in Ara goes
+   on by itself.
+3. Install the Tailscale app on the phone or computer that you use away from home, and sign in there too.
+4. Press **Remember this Tailscale name on this device**. On another network, tap the rig on the connect
+   screen.
+
+- The page always shows which Tailscale account the rig is linked to. **Unlink** takes the rig out of that
+  account. Both **Turn off** and **Unlink** work at any time, also while the rig is busy.
+- Everybody on the rig's own network can use this page, so keep its Wi-Fi password to yourself. Everybody
+  whom the Tailscale account lets in can control the rig, its mount included.
+- The sign-in ends after some months (180 days by default); the page shows the date. Then somebody has to
+  sign in again on the rig's own network. To keep an unattended rig reachable, choose
+  **Disable key expiry** for it on Tailscale's admin page.
+- If you turn it off while you are connected through Tailscale, you lose the rig and can turn it on again
+  only from its own network. Ara asks first.
+- An SBC with an older AlpacaBridge has to be updated first, in **Software & updates**.
 
 ### A newer version of the app
 

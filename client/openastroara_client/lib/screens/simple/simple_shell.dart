@@ -837,6 +837,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
   void _openGuiderPage() => _openFullPage('eq.guider');
 
   void _openUpdates() => _openFullPage('app.updates');
+  void _openRemote() => _openFullPage('app.remote');
 
   void _openFullPage(String panel) {
     ref.read(selectedSettingsPanelProvider.notifier).select(panel);
@@ -3248,6 +3249,7 @@ class _SimpleShellState extends ConsumerState<SimpleShell> {
                                         ),
                                         onGuiderPage: _openGuiderPage,
                                         onUpdates: _openUpdates,
+                                        onRemote: _openRemote,
                                         onClose: () => setState(_closePopover),
                                       ),
                                     ),
@@ -4857,6 +4859,7 @@ class _SettingsSheet extends ConsumerStatefulWidget {
     required this.onAll,
     required this.onGuiderPage,
     required this.onUpdates,
+    required this.onRemote,
     this.revealStorage = false,
     this.onOpenGuider,
     this.row,
@@ -4881,6 +4884,9 @@ class _SettingsSheet extends ConsumerStatefulWidget {
 
   /// Software & updates, the page the full UI has.
   final VoidCallback onUpdates;
+
+  /// Remote access, the page the full UI has.
+  final VoidCallback onRemote;
 
   /// #1562 — the Rig page's Rig setup header, for the Guider calibration:
   /// closes Settings and shows Guider mode.
@@ -5058,6 +5064,11 @@ class _SettingsSheetState extends ConsumerState<_SettingsSheet> {
                           onTap: widget.onUpdates,
                         ),
                         PhoneRow(
+                          key: const Key('simple-remote'),
+                          label: l10n.remoteTitle,
+                          onTap: widget.onRemote,
+                        ),
+                        PhoneRow(
                           key: const Key('simple-all-settings'),
                           label: l10n.settingsAll,
                           onTap: widget.onAll,
@@ -5138,6 +5149,13 @@ class _SettingsSheetState extends ConsumerState<_SettingsSheet> {
                   UpdateDot(child: glyph(Icons.system_update_alt)),
                   onTap: widget.onUpdates,
                   id: 'simple-software',
+                ),
+                row(
+                  'Remote',
+                  l10n.remoteTitle,
+                  glyph(Icons.public),
+                  onTap: widget.onRemote,
+                  id: 'simple-remote',
                 ),
                 row(
                   'All',

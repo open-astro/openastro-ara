@@ -292,6 +292,7 @@ const Map<String, List<String>> _panelKeywords = {
     'atualizar',
     'atualização',
   ],
+  'app.remote': ['remote', 'tailscale', 'vpn', 'internet', 'away', 'another network', 'remoto', 'fora de casa'],
   'app.language': ['language', 'idioma', 'english', 'portuguese', 'português', 'translation'],
   'app.changelog': [
     'changelog',

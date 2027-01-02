@@ -278,6 +278,10 @@ class AraColors {
   /// A poor frame-quality bar.
   static const qualityPoor = Color(0xFFFF5252);
 
+  /// A QR code, the same in every theme: a camera needs dark on white.
+  static const qrPaper = Color(0xFFFFFFFF);
+  static const qrInk = Color(0xFF000000);
+
   /// A star in the wallpaper and the Ara mark's bright star.
   static const starlight = Color(0xFFFFFFFF);
 }

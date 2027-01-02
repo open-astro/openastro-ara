@@ -15114,6 +15114,203 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get remoteTitle => 'Remote access';
+
+  @override
+  String get remoteNoRig => 'Connect to your rig to set up remote access.';
+
+  @override
+  String get remoteAsking => 'Asking the SBC…';
+
+  @override
+  String get remoteTooOld => 'AlpacaBridge is too old';
+
+  @override
+  String get remoteTooOldHint =>
+      'Remote access needs a newer AlpacaBridge on the SBC. Update it, then come back here.';
+
+  @override
+  String get remoteUnavailable => 'Not possible on this SBC';
+
+  @override
+  String get remoteUnavailableHint =>
+      'AlpacaBridge was not installed as a package here, so it can’t set up Tailscale.';
+
+  @override
+  String get remoteProblemStart =>
+      'Tailscale did not start. Restart the SBC, then try again.';
+
+  @override
+  String get remoteProblemServer =>
+      'The SBC can’t reach Tailscale. Check its internet connection, then try again.';
+
+  @override
+  String get remoteProblemClock =>
+      'The SBC’s clock is wrong. Connect the SBC to the internet, wait a minute, then try again.';
+
+  @override
+  String get remoteProblemOther =>
+      'The SBC is busy with another change or an update. Wait a few minutes, then try again.';
+
+  @override
+  String get remoteProblemInterrupted =>
+      'The change was interrupted, perhaps by a power cut. Try again.';
+
+  @override
+  String get remoteProblemApt =>
+      'The SBC could not install Tailscale. Try again.';
+
+  @override
+  String get remoteNotAnswering => 'Tailscale does not answer';
+
+  @override
+  String get remoteNotAnsweringHint =>
+      'The SBC can’t tell whether it is connected, or to whose account. Turn it on, turn it off or unlink it: each starts Tailscale again first.';
+
+  @override
+  String get remoteSignInHidden =>
+      'A sign-in was started on the SBC itself, so its page is not shown here. Turn it on to get a new sign-in page.';
+
+  @override
+  String get remoteConnectingHint =>
+      'The rig is linked. It connects by itself as soon as the SBC has internet.';
+
+  @override
+  String get remoteNotSupported => 'This SBC can’t run Tailscale.';
+
+  @override
+  String get remoteOff => 'Remote access is off';
+
+  @override
+  String get remoteOffHint =>
+      'Turn it on to reach your rig from another network through Tailscale, a private network between your own devices. You need a Tailscale account.';
+
+  @override
+  String get remoteInstalling => 'Installing Tailscale…';
+
+  @override
+  String get remoteInstallingHint =>
+      'This can take a few minutes. Leave the SBC on.';
+
+  @override
+  String get remoteConnecting => 'Connecting to Tailscale…';
+
+  @override
+  String get remoteSignIn => 'Sign in to Tailscale';
+
+  @override
+  String get remoteSignInHint =>
+      'Open the sign-in page and choose the account that this rig should belong to. This page then goes on by itself.';
+
+  @override
+  String get remoteOpenSignIn => 'Open the sign-in page';
+
+  @override
+  String get remoteScan => 'Or scan this with another device:';
+
+  @override
+  String get remoteQrLabel => 'QR code of the sign-in page';
+
+  @override
+  String get remoteNoBrowser =>
+      'The browser did not open. Scan the code with another device.';
+
+  @override
+  String get remoteApproval => 'Waiting for approval';
+
+  @override
+  String get remoteApprovalHint =>
+      'The owner of this Tailscale network has to approve the rig on Tailscale’s admin page.';
+
+  @override
+  String get remoteOn => 'Remote access is on';
+
+  @override
+  String get remoteOnHint =>
+      'On another network, open Ara and enter the Tailscale name of the rig.';
+
+  @override
+  String get remoteExpired => 'The sign-in has expired';
+
+  @override
+  String get remoteExpiredHint => 'Turn it on again to get a new sign-in page.';
+
+  @override
+  String get remoteUnknown => 'This app is too old';
+
+  @override
+  String get remoteUnknownHint =>
+      'AlpacaBridge reports something that this version of the app does not know. Update the app.';
+
+  @override
+  String get remoteTurnOn => 'Turn on';
+
+  @override
+  String get remoteTurnOff => 'Turn off';
+
+  @override
+  String get remoteTurnOffAsk => 'Turn off remote access?';
+
+  @override
+  String get remoteCutsOff =>
+      'This app is connected through Tailscale, so it will lose the rig. You can turn remote access on again only from the rig’s own network.';
+
+  @override
+  String get remoteCutOff =>
+      'The SBC does not answer through Tailscale any more. Connect from the rig’s own network.';
+
+  @override
+  String get remoteUnlink => 'Unlink';
+
+  @override
+  String get remoteUnlinkAsk => 'Unlink this rig from Tailscale?';
+
+  @override
+  String get remoteUnlinkHint =>
+      'The rig leaves this Tailscale account. To use remote access again, somebody has to sign in again.';
+
+  @override
+  String get remoteAccount => 'Linked to this Tailscale account';
+
+  @override
+  String get remoteAccountUnknown => 'Not known. Turn it on to see it.';
+
+  @override
+  String get remoteName => 'Tailscale name';
+
+  @override
+  String get remoteAddress => 'Tailscale address';
+
+  @override
+  String get remoteExpiry => 'Sign-in valid until';
+
+  @override
+  String get remoteExpiryNever => 'It does not expire';
+
+  @override
+  String get remoteExpiryHint =>
+      'After this date the rig can’t be reached until somebody signs in again on its own network. You can switch this off for the rig on Tailscale’s admin page (“Disable key expiry”).';
+
+  @override
+  String remoteCopy(String text) {
+    return 'Copy $text';
+  }
+
+  @override
+  String get remoteCopied => 'Copied';
+
+  @override
+  String get remoteForget => 'Forget this name on this device';
+
+  @override
+  String get remoteOtherDevice =>
+      'The phone or computer that you use away from home needs the Tailscale app too, signed in to an account that can reach this rig.';
+
+  @override
+  String get remoteWho =>
+      'Anyone on the rig’s Wi-Fi or in its Tailscale account can control the rig, so keep both private.';
+
+  @override
   String get softwareTitle => 'Software & updates';
 
   @override

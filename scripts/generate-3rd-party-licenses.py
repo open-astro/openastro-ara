@@ -122,6 +122,12 @@ _NUGET_OVERRIDES_CI = {k.lower(): (k, v) for k, v in NUGET_OVERRIDES.items()}
 # version's LICENSE and updates the pin. The set is also self-enforcing both
 # ways (unmapped direct dep / dead entry → hard fail).
 PUB_LICENSES: dict[str, dict[str, str]] = {
+    "qr": {
+        # 4.0.1 verified 2027-01-01 against the package's own LICENSE (BSD-3-Clause).
+        "version": "4.0.1",
+        "license": "BSD-3-Clause",
+        "copyright": "Copyright 2014, the Dart QR project authors",
+    },
     "geolocator": {
         # 14.2.0 verified 2026-12-16: LICENSE byte-identical to 14.1.2 (MIT, Baseflow).
         "version": "14.2.0",

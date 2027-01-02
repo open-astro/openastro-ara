@@ -81,10 +81,10 @@ them: the Stellarium Web Engine (AGPL-3.0,
 client/.../assets/stellarium/README.md + the open-astro/stellarium-web-engine
 fork).
 
-License summary (104 packages):
+License summary (105 packages):
     MIT: 69 packages
     Apache-2.0: 17 packages
-    BSD-3-Clause: 14 packages
+    BSD-3-Clause: 15 packages
     Microsoft .NET Library License: 2 packages
     BSD-2-Clause: 1 package
     MIT AND Ms-PL: 1 package
@@ -699,7 +699,7 @@ License source: https://licenses.nuget.org/MIT
 Project:        https://github.com/oleg-st/ZstdSharp
 
 
-CLIENT — WILMA direct runtime pub packages (25 packages; transitive pub packages ship via Flutter's in-app LicenseRegistry)
+CLIENT — WILMA direct runtime pub packages (26 packages; transitive pub packages ship via Flutter's in-app LicenseRegistry)
 ===========================================================================================================================
 
 ------------------------------------------------------------------------
@@ -815,6 +815,12 @@ Package:        path_provider 2.1.7
 Copyright:      Copyright 2013 The Flutter Authors
 License:        BSD-3-Clause
 License source: https://pub.dev/packages/path_provider/license
+
+------------------------------------------------------------------------
+Package:        qr 4.0.1
+Copyright:      Copyright 2014, the Dart QR project authors
+License:        BSD-3-Clause
+License source: https://pub.dev/packages/qr/license
 
 ------------------------------------------------------------------------
 Package:        riverpod 3.5.0
