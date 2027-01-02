@@ -19,6 +19,14 @@ Map<String, dynamic> suiteSample(String state) =>
             as Map<String, dynamic>)[state]
         as Map<String, dynamic>;
 
+/// The same for `tailscale/status` (contract v1): `not_installed`, `installing`,
+/// `needs_login`, `connected`, `off_linked`, `failed_install`, `not_answering`,
+/// `needs_login_hidden`.
+Map<String, dynamic> tailscaleSample(String state) =>
+    (jsonDecode(File('test/fixtures/tailscale_status.json').readAsStringSync())
+            as Map<String, dynamic>)[state]
+        as Map<String, dynamic>;
+
 /// An SBC as its AlpacaBridge answers for it. A test turns its knobs, as the
 /// box itself would change; [told] is every write that reached it.
 class FakeBox implements HttpClientAdapter {
@@ -70,6 +78,9 @@ class FakeBox implements HttpClientAdapter {
 
   /// Another maker's Alpaca server.
   bool foreign = false;
+
+  /// Its Host check knows no such name: it refuses every question.
+  bool refusesHost = false;
 
   /// False: an AlpacaBridge from before `suite/*`.
   bool knowsSuite;
@@ -156,6 +167,19 @@ class FakeBox implements HttpClientAdapter {
 
   final told = <String>[];
 
+  /// What it says to `tailscale/status`; null: from before remote access.
+  Map<String, dynamic>? tailscale = tailscaleSample('not_installed');
+
+  /// What the next `on`, `off` and `unlink` lead to.
+  final tailscaleNext = <String, Map<String, dynamic>>{
+    'on': tailscaleSample('installing'),
+    'off': tailscaleSample('off_linked'),
+    'unlink': tailscaleSample('not_installed')..['State'] = 'off',
+  };
+
+  /// It refuses `on`, `off` and `unlink` with this number.
+  int? tailscaleRefusal;
+
   /// How many questions reached it that change nothing.
   int asked = 0;
   int? clockSet;
@@ -173,6 +197,16 @@ class FakeBox implements HttpClientAdapter {
       {'ErrorNumber': number, 'ErrorMessage': words},
     );
 
+    if (refusesHost) {
+      return (
+        403,
+        {
+          'ErrorNumber': 0x401,
+          'ErrorMessage': "Host 'rig.lan' is not allowed; open the web UI by "
+              'IP address and add it under Allowed host names',
+        },
+      );
+    }
     switch (sub) {
       case 'description':
         return ok({
@@ -207,6 +241,15 @@ class FakeBox implements HttpClientAdapter {
           'RigBusy': bridgeBusy,
           'Installer': {'State': updater},
         });
+      case _ when sub.startsWith('tailscale/'):
+        if (tailscale == null || foreign) {
+          return (404, {'ErrorNumber': 0x400, 'ErrorMessage': 'Not found'});
+        }
+        if (sub != 'tailscale/status') {
+          if (tailscaleRefusal case final number?) return no(number, 'Not now.');
+          tailscale = tailscaleNext[sub.split('/').last];
+        }
+        return ok(tailscale);
       case _ when !knowsSuite || foreign:
         return (404, {'ErrorNumber': 0x400, 'ErrorMessage': 'Not found'});
       case 'suite/install' when installer == 'running' && refusal == null:

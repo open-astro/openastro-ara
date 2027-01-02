@@ -318,6 +318,12 @@ const features = <Feature>[
     covers: ['app.updates', 'SoftwarePanel'],
   ),
   Feature(
+    'Remote access through Tailscale',
+    simple: Way(['tip:Settings', '#simple-remote'], shows: '#remote-page'),
+    full: Way(['tip:Settings', 'Remote access'], shows: '#remote-page'),
+    covers: ['app.remote', 'RemoteAccessPanel'],
+  ),
+  Feature(
     'Hear of a newer version of the app',
     simple: ByItself(
       'a newer version is out',

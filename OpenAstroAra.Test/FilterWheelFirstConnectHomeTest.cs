@@ -64,6 +64,9 @@ namespace OpenAstroAra.Test {
             /// shortens what the service did in it. One refresh tick is several reads (position,
             /// names, offsets), so a read count is a lower bound on ticks, not a tick count.</summary>
             public int Reads => Volatile.Read(ref _reads);
+            private int _positionReads;
+            /// <summary>Only the GETs of <c>position</c>: one for each refresh.</summary>
+            public int PositionReads => Volatile.Read(ref _positionReads);
 
             /// <summary>The stub answers this many <c>names</c> reads with an Alpaca error before
             /// serving the list, so the service's slot read fails and <c>_slots</c> stays null
@@ -97,6 +100,9 @@ namespace OpenAstroAra.Test {
                     leaf = leaf[(leaf.LastIndexOf('/') + 1)..].ToUpperInvariant();
                     if (ctx.Request.HttpMethod != "PUT") {
                         Interlocked.Increment(ref _reads);
+                        if (leaf == "POSITION") {
+                            Interlocked.Increment(ref _positionReads);
+                        }
                     }
                     string value = "true";
                     var errorNumber = 0;
@@ -317,7 +323,11 @@ namespace OpenAstroAra.Test {
             using var svc = new FilterWheelService() { RefreshPeriod = Tick, SlotsWaitBudget = Ticks(10) };
             await ConnectAsync(svc, stub);
             // Sit well past seed + MaxPendingHomeTicks refresh ticks.
-            await Task.Delay(Ticks(15));
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
+            while (stub.PositionReads < 10 && DateTime.UtcNow < deadline) {
+                await Task.Delay(Ticks(1));
+            }
+            Assert.That(stub.PositionReads, Is.GreaterThanOrEqualTo(10), "the refresh stopped reading");
             stub.Position = 3;
             Assert.That(await WaitForWriteAsync(stub, Ticks(10)), Is.False, "the home window expired — the wheel is left where it is");
             await DisconnectAsync(svc);

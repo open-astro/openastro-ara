@@ -19,6 +19,8 @@ enum BoxProblem {
   clockWrong('clock_wrong'),
   notEnoughSpace('not_enough_space'),
   aptRefused('apt_refused'),
+  aptFailed('apt_failed'),
+  notSupported('not_supported'),
   startFailed('start_failed'),
   interrupted('interrupted'),
   internal('internal'),
@@ -301,8 +303,101 @@ class BridgeUpdate {
   bool get running => state == BoxInstallerState.running;
 }
 
+/// Where the SBC stands with Tailscale: `State` of `tailscale/status`.
+enum TailscaleState {
+  /// AlpacaBridge was not installed as a package, so it cannot install.
+  unavailable('unavailable'),
+  notInstalled('not_installed'),
+  installing('installing'),
+  off('off'),
+  connecting('connecting'),
+  needsLogin('needs_login'),
+
+  /// The owner of the Tailscale network has to let the SBC in.
+  needsApproval('needs_approval'),
+  connected('connected'),
+
+  /// The sign-in ran out.
+  expired('expired'),
+
+  /// Installed, but silent: whether the SBC is connected, nobody knows.
+  notAnswering('not_answering'),
+
+  /// One that this app does not know yet.
+  unknown(null);
+
+  const TailscaleState(this.code);
+  final String? code;
+}
+
+/// What `tailscale/status` says (contract v1). A missing or odd field reads as
+/// "don't know", never as an error.
+class TailscaleStatus {
+  TailscaleStatus(Map<String, dynamic> value)
+    : state =
+          TailscaleState.values
+              .where((s) => s.code != null && s.code == value['State'])
+              .firstOrNull ??
+          TailscaleState.unknown,
+      action = _text(value['Action']),
+      failure = BoxTrouble.fromCode(
+        // A text without a code is a reason too.
+        _text(value['ErrorCode']) ?? value['ErrorText'],
+        words: value['ErrorText'],
+        failed: true,
+      ),
+      linked = value['Linked'] == true,
+      loginUrl = switch (Uri.tryParse(_text(value['LoginUrl']) ?? '')) {
+        final url? when url.isScheme('https') && url.host.isNotEmpty => url,
+        _ => null,
+      },
+      account = _text(value['Account']),
+      name = _text(value['DnsName']),
+      addresses = [for (final a in _list(value['Addresses'])) ?_text(a)],
+      expiresAt = _time(value['KeyExpiresAt']),
+      neverExpires = value['KeyNeverExpires'] == true,
+      viaTailscale = value['ViaTailscale'] == true;
+
+  final TailscaleState state;
+
+  /// What the SBC is doing now (`on`, `off`, `unlink`); null when nothing.
+  final String? action;
+
+  /// Why the last action did not work.
+  final BoxTrouble? failure;
+
+  /// The SBC belongs to a Tailscale account, also while it is off.
+  final bool linked;
+
+  /// Where a person signs in. Whoever has it can link the SBC, so it goes into
+  /// no log.
+  final Uri? loginUrl;
+  final String? account;
+
+  /// The full name, `rig.tailnet.ts.net`.
+  final String? name;
+  final List<String> addresses;
+
+  /// When the sign-in runs out; null without [neverExpires] is "don't know".
+  final DateTime? expiresAt;
+  final bool neverExpires;
+
+  /// This answer came through Tailscale: turning it off cuts the app off.
+  final bool viaTailscale;
+
+  /// Another answer will follow soon.
+  bool get moving =>
+      action != null ||
+      const {
+        TailscaleState.installing,
+        TailscaleState.connecting,
+        TailscaleState.needsLogin,
+        TailscaleState.needsApproval,
+      }.contains(state);
+}
+
 /// The part of AlpacaBridge the app itself talks to: finding, setting up and
-/// updating an SBC. Everything else on the rig goes through Ara Server
+/// updating an SBC, and its remote access. Everything else on the rig goes through Ara Server
 /// (ADR 0028).
 ///
 /// Every call throws a [BoxTrouble] for a box that does not answer or says no,
@@ -337,6 +432,17 @@ abstract class BoxClient {
   Future<BridgeUpdate> checkBridge();
   Future<void> updateBridge();
 
+  /// Null: this AlpacaBridge is too old for remote access.
+  Future<TailscaleStatus?> tailscale();
+
+  /// Each starts its work and answers at once as [tailscale]. Saying it again
+  /// changes nothing.
+  Future<TailscaleStatus?> tailscaleOn();
+  Future<TailscaleStatus?> tailscaleOff();
+
+  /// Takes the SBC out of the Tailscale account it belongs to.
+  Future<TailscaleStatus?> tailscaleUnlink();
+
   void close();
 }
 
@@ -344,8 +450,8 @@ abstract class BoxClient {
 Uri boxPage(String host) =>
     Uri.parse('http://$host:${ServerDiscoveryService.bridgePort}/');
 
-/// [BoxClient] over `/management/v1/` (contract v2; its sample answers are in
-/// `test/fixtures/suite_status.json`).
+/// [BoxClient] over `/management/v1/` (the sample answers of both contracts are
+/// in `test/fixtures/suite_status.json` and `tailscale_status.json`).
 class BoxApi implements BoxClient {
   BoxApi(String host, {Dio? dio, int port = ServerDiscoveryService.bridgePort})
     : _dio =
@@ -407,6 +513,7 @@ class BoxApi implements BoxClient {
       throw _Refused(
         error is num ? error.toInt() : status,
         _text(answer['ErrorMessage']),
+        status: status,
       );
     }
     return answer['Value'];
@@ -530,15 +637,48 @@ class BoxApi implements BoxClient {
       );
 
   @override
+  Future<TailscaleStatus?> tailscale() async {
+    try {
+      return TailscaleStatus(_map(await _ask('tailscale/status')));
+    } on _Refused catch (no) {
+      if (no.status == 404) return null; // by now too: it was replaced
+      rethrow;
+    }
+  }
+
+  @override
+  Future<TailscaleStatus?> tailscaleOn() => _tailscale('on');
+  @override
+  Future<TailscaleStatus?> tailscaleOff() => _tailscale('off');
+  @override
+  Future<TailscaleStatus?> tailscaleUnlink() => _tailscale('unlink');
+
+  Future<TailscaleStatus?> _tailscale(String action) async {
+    try {
+      return TailscaleStatus(
+        _map(await _ask('tailscale/$action', write: true)),
+      );
+    } on _Refused catch (no) {
+      if (no.status == 404) return null;
+      throw no.number == _invalidOperation
+          ? const BoxTrouble(BoxProblem.otherUpdateRunning)
+          : no.asTrouble();
+    }
+  }
+
+  @override
   void close() => _dio.close(force: true);
 }
 
 /// The box answered, and said no. Stays inside this file, except from a call
 /// where no caller expects a refusal: there it reads as the box's own words.
 class _Refused extends BoxTrouble {
-  const _Refused(this.number, String? words)
+  const _Refused(this.number, String? words, {this.status = 200})
     : super(BoxProblem.unknown, words: words);
   final int number;
+
+  /// Of HTTP: 404 is a route that this AlpacaBridge does not have.
+  final int status;
 
   BoxTrouble asTrouble() => number == BoxApi._notImplemented
       ? const BoxTrouble(BoxProblem.cannotInstall)

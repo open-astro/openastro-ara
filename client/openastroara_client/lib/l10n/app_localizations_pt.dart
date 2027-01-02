@@ -15114,6 +15114,203 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String get remoteTitle => 'Remote access';
+
+  @override
+  String get remoteNoRig => 'Connect to your rig to set up remote access.';
+
+  @override
+  String get remoteAsking => 'Asking the SBC…';
+
+  @override
+  String get remoteTooOld => 'AlpacaBridge is too old';
+
+  @override
+  String get remoteTooOldHint =>
+      'Remote access needs a newer AlpacaBridge on the SBC. Update it, then come back here.';
+
+  @override
+  String get remoteUnavailable => 'Not possible on this SBC';
+
+  @override
+  String get remoteUnavailableHint =>
+      'AlpacaBridge was not installed as a package here, so it can’t set up Tailscale.';
+
+  @override
+  String get remoteProblemStart =>
+      'Tailscale did not start. Restart the SBC, then try again.';
+
+  @override
+  String get remoteProblemServer =>
+      'The SBC can’t reach Tailscale. Check its internet connection, then try again.';
+
+  @override
+  String get remoteProblemClock =>
+      'The SBC’s clock is wrong. Connect the SBC to the internet, wait a minute, then try again.';
+
+  @override
+  String get remoteProblemOther =>
+      'The SBC is busy with another change or an update. Wait a few minutes, then try again.';
+
+  @override
+  String get remoteProblemInterrupted =>
+      'The change was interrupted, perhaps by a power cut. Try again.';
+
+  @override
+  String get remoteProblemApt =>
+      'The SBC could not install Tailscale. Try again.';
+
+  @override
+  String get remoteNotAnswering => 'Tailscale does not answer';
+
+  @override
+  String get remoteNotAnsweringHint =>
+      'The SBC can’t tell whether it is connected, or to whose account. Turn it on, turn it off or unlink it: each starts Tailscale again first.';
+
+  @override
+  String get remoteSignInHidden =>
+      'A sign-in was started on the SBC itself, so its page is not shown here. Turn it on to get a new sign-in page.';
+
+  @override
+  String get remoteConnectingHint =>
+      'The rig is linked. It connects by itself as soon as the SBC has internet.';
+
+  @override
+  String get remoteNotSupported => 'This SBC can’t run Tailscale.';
+
+  @override
+  String get remoteOff => 'Remote access is off';
+
+  @override
+  String get remoteOffHint =>
+      'Turn it on to reach your rig from another network through Tailscale, a private network between your own devices. You need a Tailscale account.';
+
+  @override
+  String get remoteInstalling => 'Installing Tailscale…';
+
+  @override
+  String get remoteInstallingHint =>
+      'This can take a few minutes. Leave the SBC on.';
+
+  @override
+  String get remoteConnecting => 'Connecting to Tailscale…';
+
+  @override
+  String get remoteSignIn => 'Sign in to Tailscale';
+
+  @override
+  String get remoteSignInHint =>
+      'Open the sign-in page and choose the account that this rig should belong to. This page then goes on by itself.';
+
+  @override
+  String get remoteOpenSignIn => 'Open the sign-in page';
+
+  @override
+  String get remoteScan => 'Or scan this with another device:';
+
+  @override
+  String get remoteQrLabel => 'QR code of the sign-in page';
+
+  @override
+  String get remoteNoBrowser =>
+      'The browser did not open. Scan the code with another device.';
+
+  @override
+  String get remoteApproval => 'Waiting for approval';
+
+  @override
+  String get remoteApprovalHint =>
+      'The owner of this Tailscale network has to approve the rig on Tailscale’s admin page.';
+
+  @override
+  String get remoteOn => 'Remote access is on';
+
+  @override
+  String get remoteOnHint =>
+      'On another network, open Ara and enter the Tailscale name of the rig.';
+
+  @override
+  String get remoteExpired => 'The sign-in has expired';
+
+  @override
+  String get remoteExpiredHint => 'Turn it on again to get a new sign-in page.';
+
+  @override
+  String get remoteUnknown => 'This app is too old';
+
+  @override
+  String get remoteUnknownHint =>
+      'AlpacaBridge reports something that this version of the app does not know. Update the app.';
+
+  @override
+  String get remoteTurnOn => 'Turn on';
+
+  @override
+  String get remoteTurnOff => 'Turn off';
+
+  @override
+  String get remoteTurnOffAsk => 'Turn off remote access?';
+
+  @override
+  String get remoteCutsOff =>
+      'This app is connected through Tailscale, so it will lose the rig. You can turn remote access on again only from the rig’s own network.';
+
+  @override
+  String get remoteCutOff =>
+      'The SBC does not answer through Tailscale any more. Connect from the rig’s own network.';
+
+  @override
+  String get remoteUnlink => 'Unlink';
+
+  @override
+  String get remoteUnlinkAsk => 'Unlink this rig from Tailscale?';
+
+  @override
+  String get remoteUnlinkHint =>
+      'The rig leaves this Tailscale account. To use remote access again, somebody has to sign in again.';
+
+  @override
+  String get remoteAccount => 'Linked to this Tailscale account';
+
+  @override
+  String get remoteAccountUnknown => 'Not known. Turn it on to see it.';
+
+  @override
+  String get remoteName => 'Tailscale name';
+
+  @override
+  String get remoteAddress => 'Tailscale address';
+
+  @override
+  String get remoteExpiry => 'Sign-in valid until';
+
+  @override
+  String get remoteExpiryNever => 'It does not expire';
+
+  @override
+  String get remoteExpiryHint =>
+      'After this date the rig can’t be reached until somebody signs in again on its own network. You can switch this off for the rig on Tailscale’s admin page (“Disable key expiry”).';
+
+  @override
+  String remoteCopy(String text) {
+    return 'Copy $text';
+  }
+
+  @override
+  String get remoteCopied => 'Copied';
+
+  @override
+  String get remoteForget => 'Forget this name on this device';
+
+  @override
+  String get remoteOtherDevice =>
+      'The phone or computer that you use away from home needs the Tailscale app too, signed in to an account that can reach this rig.';
+
+  @override
+  String get remoteWho =>
+      'Anyone on the rig’s Wi-Fi or in its Tailscale account can control the rig, so keep both private.';
+
+  @override
   String get softwareTitle => 'Software & updates';
 
   @override
@@ -30676,6 +30873,205 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String boxProblemUnknown(String words) {
     return 'O SBC diz: $words';
   }
+
+  @override
+  String get remoteTitle => 'Acesso remoto';
+
+  @override
+  String get remoteNoRig =>
+      'Conecte-se ao setup para configurar o acesso remoto.';
+
+  @override
+  String get remoteAsking => 'Perguntando ao SBC…';
+
+  @override
+  String get remoteTooOld => 'O AlpacaBridge é antigo demais';
+
+  @override
+  String get remoteTooOldHint =>
+      'O acesso remoto precisa de um AlpacaBridge mais novo no SBC. Atualize-o e volte aqui.';
+
+  @override
+  String get remoteUnavailable => 'Não é possível neste SBC';
+
+  @override
+  String get remoteUnavailableHint =>
+      'O AlpacaBridge não foi instalado como pacote aqui, por isso não pode configurar o Tailscale.';
+
+  @override
+  String get remoteProblemStart =>
+      'O Tailscale não iniciou. Reinicie o SBC e tente de novo.';
+
+  @override
+  String get remoteProblemServer =>
+      'O SBC não consegue acessar o Tailscale. Verifique a conexão dele com a internet e tente de novo.';
+
+  @override
+  String get remoteProblemClock =>
+      'O relógio do SBC está errado. Conecte o SBC à internet, espere um minuto e tente de novo.';
+
+  @override
+  String get remoteProblemOther =>
+      'O SBC está ocupado com outra mudança ou uma atualização. Espere alguns minutos e tente de novo.';
+
+  @override
+  String get remoteProblemInterrupted =>
+      'A mudança foi interrompida, talvez por falta de energia. Tente de novo.';
+
+  @override
+  String get remoteProblemApt =>
+      'O SBC não conseguiu instalar o Tailscale. Tente de novo.';
+
+  @override
+  String get remoteNotAnswering => 'O Tailscale não responde';
+
+  @override
+  String get remoteNotAnsweringHint =>
+      'O SBC não sabe se está conectado nem a qual conta. Ligue, desligue ou desvincule: cada opção inicia o Tailscale de novo antes.';
+
+  @override
+  String get remoteSignInHidden =>
+      'Uma entrada foi iniciada no próprio SBC, por isso a página dela não aparece aqui. Ligue para receber uma nova página de entrada.';
+
+  @override
+  String get remoteConnectingHint =>
+      'O setup está vinculado. Ele se conecta sozinho assim que o SBC tiver internet.';
+
+  @override
+  String get remoteNotSupported => 'Este SBC não pode usar o Tailscale.';
+
+  @override
+  String get remoteOff => 'O acesso remoto está desligado';
+
+  @override
+  String get remoteOffHint =>
+      'Ligue para acessar o setup de outra rede pelo Tailscale, uma rede privada entre os seus próprios dispositivos. Você precisa de uma conta do Tailscale.';
+
+  @override
+  String get remoteInstalling => 'Instalando o Tailscale…';
+
+  @override
+  String get remoteInstallingHint =>
+      'Isso pode levar alguns minutos. Deixe o SBC ligado.';
+
+  @override
+  String get remoteConnecting => 'Conectando ao Tailscale…';
+
+  @override
+  String get remoteSignIn => 'Entre no Tailscale';
+
+  @override
+  String get remoteSignInHint =>
+      'Abra a página de entrada e escolha a conta à qual este setup vai pertencer. Depois disso, esta página continua sozinha.';
+
+  @override
+  String get remoteOpenSignIn => 'Abrir a página de entrada';
+
+  @override
+  String get remoteScan => 'Ou leia isto com outro dispositivo:';
+
+  @override
+  String get remoteQrLabel => 'Código QR da página de entrada';
+
+  @override
+  String get remoteNoBrowser =>
+      'O navegador não abriu. Leia o código com outro dispositivo.';
+
+  @override
+  String get remoteApproval => 'Esperando aprovação';
+
+  @override
+  String get remoteApprovalHint =>
+      'O dono desta rede do Tailscale precisa aprovar o setup na página de administração do Tailscale.';
+
+  @override
+  String get remoteOn => 'O acesso remoto está ligado';
+
+  @override
+  String get remoteOnHint =>
+      'Em outra rede, abra o Ara e digite o nome do setup no Tailscale.';
+
+  @override
+  String get remoteExpired => 'A entrada expirou';
+
+  @override
+  String get remoteExpiredHint =>
+      'Ligue de novo para receber uma nova página de entrada.';
+
+  @override
+  String get remoteUnknown => 'Este app é antigo demais';
+
+  @override
+  String get remoteUnknownHint =>
+      'O AlpacaBridge informa algo que esta versão do app não conhece. Atualize o app.';
+
+  @override
+  String get remoteTurnOn => 'Ligar';
+
+  @override
+  String get remoteTurnOff => 'Desligar';
+
+  @override
+  String get remoteTurnOffAsk => 'Desligar o acesso remoto?';
+
+  @override
+  String get remoteCutsOff =>
+      'Este app está conectado pelo Tailscale e vai perder o setup. Só dá para ligar o acesso remoto de novo na rede do próprio setup.';
+
+  @override
+  String get remoteCutOff =>
+      'O SBC não responde mais pelo Tailscale. Conecte-se pela rede do próprio setup.';
+
+  @override
+  String get remoteUnlink => 'Desvincular';
+
+  @override
+  String get remoteUnlinkAsk => 'Desvincular este setup do Tailscale?';
+
+  @override
+  String get remoteUnlinkHint =>
+      'O setup sai desta conta do Tailscale. Para usar o acesso remoto de novo, alguém precisa entrar outra vez.';
+
+  @override
+  String get remoteAccount => 'Vinculado a esta conta do Tailscale';
+
+  @override
+  String get remoteAccountUnknown => 'Não se sabe. Ligue para ver.';
+
+  @override
+  String get remoteName => 'Nome no Tailscale';
+
+  @override
+  String get remoteAddress => 'Endereço no Tailscale';
+
+  @override
+  String get remoteExpiry => 'Entrada válida até';
+
+  @override
+  String get remoteExpiryNever => 'Não expira';
+
+  @override
+  String get remoteExpiryHint =>
+      'Depois desta data, não dá para acessar o setup até que alguém entre de novo na rede dele. Você pode desativar isso para o setup na página de administração do Tailscale (“Disable key expiry”).';
+
+  @override
+  String remoteCopy(String text) {
+    return 'Copiar $text';
+  }
+
+  @override
+  String get remoteCopied => 'Copiado';
+
+  @override
+  String get remoteForget => 'Esquecer este nome neste dispositivo';
+
+  @override
+  String get remoteOtherDevice =>
+      'O celular ou computador que você usa fora de casa também precisa do app Tailscale, com uma conta que tenha acesso a este setup.';
+
+  @override
+  String get remoteWho =>
+      'Quem está no Wi-Fi do setup ou na conta do Tailscale dele pode controlar o setup, então mantenha os dois privados.';
 
   @override
   String get softwareTitle => 'Software e atualizações';

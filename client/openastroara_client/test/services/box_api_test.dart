@@ -249,4 +249,53 @@ void main() {
     await api.setClock(DateTime.utc(2026, 12, 25, 20));
     expect(bodies.last, 'POST /management/v1/synctime {"Epoch":1798228800}');
   });
+
+  group('Tailscale (#2552)', () {
+    test('the stored answers read as the contract has them', () async {
+      Future<TailscaleStatus> read(String state) async {
+        box.tailscale = tailscaleSample(state);
+        return (await api.tailscale())!;
+      }
+
+      final fresh = await read('not_installed');
+      expect((fresh.state, fresh.linked, fresh.moving, fresh.failure), (TailscaleState.notInstalled, false, false, null));
+      final installs = await read('installing');
+      expect((installs.state, installs.action, installs.moving), (TailscaleState.installing, 'on', true));
+      final login = await read('needs_login');
+      expect((login.state, login.moving), (TailscaleState.needsLogin, true));
+      expect('${login.loginUrl}', 'https://login.tailscale.com/a/0123456789abcdef');
+      final on = await read('connected');
+      expect((on.state, on.linked, on.moving, on.viaTailscale), (TailscaleState.connected, true, false, true));
+      expect((on.account, on.name), ('observer@example.com', 'openastro.tail1234.ts.net'));
+      expect(on.addresses, ['100.101.102.103', 'fd7a:115c:a1e0::1']);
+      expect((on.expiresAt, on.neverExpires), (DateTime.utc(2027, 7, 1), false));
+      final off = await read('off_linked');
+      expect((off.state, off.linked, off.account), (TailscaleState.off, true, 'observer@example.com'));
+      final failed = await read('failed_install');
+      expect(failed.failure?.problem, BoxProblem.noInternet);
+      expect((await read('not_answering')).state, TailscaleState.notAnswering);
+    });
+
+    test('a state, a link or a field that is odd reads as unknown, not as an error', () async {
+      box.tailscale = {'State': 'dancing', 'LoginUrl': 'javascript:alert(1)', 'Addresses': 'x', 'KeyExpiresAt': 'soon'};
+      final odd = (await api.tailscale())!;
+      expect((odd.state, odd.loginUrl, odd.expiresAt), (TailscaleState.unknown, null, null));
+      expect(odd.addresses, isEmpty);
+    });
+
+    test('a press sends no body, and an AlpacaBridge without remote access answers null', () async {
+      await api.tailscaleOn();
+      await api.tailscaleOff();
+      await api.tailscaleUnlink();
+      expect(bodies, [for (final a in ['on', 'off', 'unlink']) 'POST /management/v1/tailscale/$a']);
+      box.tailscale = null;
+      expect(await api.tailscale(), isNull);
+      expect(await api.tailscaleOn(), isNull);
+    });
+
+    test('another action or an update on the SBC refuses a press', () async {
+      box.tailscaleRefusal = 0x40B;
+      await expectLater(api.tailscaleOn(), throwsA(isA<BoxTrouble>().having((t) => t.problem, 'problem', BoxProblem.otherUpdateRunning)));
+    });
+  });
 }

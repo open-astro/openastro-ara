@@ -20,7 +20,8 @@ becomes attack surface on the internet.
 A VPN (WireGuard, Tailscale, or the router's own) already gives encrypted,
 authenticated access to the whole LAN, and Ara works over it unchanged. That
 covers the remote-observatory case without Ara carrying an internet-facing
-security stack.
+security stack. Settings, Remote access (#2552) only has AlpacaBridge install
+and link Tailscale; Ara still has no remote mode of its own.
 
 Encrypted database backups were tied to this decision (#1175). They stay
 unbuilt for the same reason: on a trusted LAN the backup zip doesn't need its

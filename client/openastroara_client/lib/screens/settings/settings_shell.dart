@@ -46,6 +46,7 @@ import 'panels/session_calibration_panel.dart';
 import 'panels/session_filenames_panel.dart';
 import 'panels/session_notifications_panel.dart';
 import 'panels/sky_data_panel.dart';
+import 'panels/remote_access_panel.dart';
 import 'panels/software_panel.dart';
 import '../simple/phone_page.dart' show phonePageSideways;
 import '../simple/simple_shell.dart' show simpleRailScale;
@@ -529,6 +530,7 @@ class _PanelBody extends StatelessWidget {
       'profile.wizard' => const ProfileWizardPanel(),
       'profile.rig' => const ProfileRigPanel(),
       'app.updates' => const SoftwarePanel(),
+      'app.remote' => const RemoteAccessPanel(),
       'app.language' => const AppLanguagePanel(),
       'app.changelog' => const AboutPanel(),
       'support.logs' => const SupportTab(),

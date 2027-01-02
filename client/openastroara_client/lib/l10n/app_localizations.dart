@@ -24221,6 +24221,348 @@ abstract class AppLocalizations {
   /// **'The SBC says: {words}'**
   String boxProblemUnknown(String words);
 
+  /// The page's name in the list of settings and over the page (#2552)
+  ///
+  /// In en, this message translates to:
+  /// **'Remote access'**
+  String get remoteTitle;
+
+  /// Remote access: no rig is connected
+  ///
+  /// In en, this message translates to:
+  /// **'Connect to your rig to set up remote access.'**
+  String get remoteNoRig;
+
+  /// Remote access: before the first answer
+  ///
+  /// In en, this message translates to:
+  /// **'Asking the SBC…'**
+  String get remoteAsking;
+
+  /// Remote access: title, this AlpacaBridge has no remote access yet
+  ///
+  /// In en, this message translates to:
+  /// **'AlpacaBridge is too old'**
+  String get remoteTooOld;
+
+  /// Remote access: under remoteTooOld, over a button to Software & updates
+  ///
+  /// In en, this message translates to:
+  /// **'Remote access needs a newer AlpacaBridge on the SBC. Update it, then come back here.'**
+  String get remoteTooOldHint;
+
+  /// Remote access: title, no helper on this SBC
+  ///
+  /// In en, this message translates to:
+  /// **'Not possible on this SBC'**
+  String get remoteUnavailable;
+
+  /// Remote access: under remoteUnavailable
+  ///
+  /// In en, this message translates to:
+  /// **'AlpacaBridge was not installed as a package here, so it can’t set up Tailscale.'**
+  String get remoteUnavailableHint;
+
+  /// Remote access: the Tailscale service did not start
+  ///
+  /// In en, this message translates to:
+  /// **'Tailscale did not start. Restart the SBC, then try again.'**
+  String get remoteProblemStart;
+
+  /// Remote access: no answer from Tailscale or its download server
+  ///
+  /// In en, this message translates to:
+  /// **'The SBC can’t reach Tailscale. Check its internet connection, then try again.'**
+  String get remoteProblemServer;
+
+  /// Remote access: the clock of the SBC is wrong
+  ///
+  /// In en, this message translates to:
+  /// **'The SBC’s clock is wrong. Connect the SBC to the internet, wait a minute, then try again.'**
+  String get remoteProblemClock;
+
+  /// Remote access: another action or an update runs
+  ///
+  /// In en, this message translates to:
+  /// **'The SBC is busy with another change or an update. Wait a few minutes, then try again.'**
+  String get remoteProblemOther;
+
+  /// Remote access: turning on, turning off or unlinking broke off
+  ///
+  /// In en, this message translates to:
+  /// **'The change was interrupted, perhaps by a power cut. Try again.'**
+  String get remoteProblemInterrupted;
+
+  /// Remote access: the package installation failed
+  ///
+  /// In en, this message translates to:
+  /// **'The SBC could not install Tailscale. Try again.'**
+  String get remoteProblemApt;
+
+  /// Remote access: title, Tailscale is installed but silent
+  ///
+  /// In en, this message translates to:
+  /// **'Tailscale does not answer'**
+  String get remoteNotAnswering;
+
+  /// Remote access: under remoteNotAnswering
+  ///
+  /// In en, this message translates to:
+  /// **'The SBC can’t tell whether it is connected, or to whose account. Turn it on, turn it off or unlink it: each starts Tailscale again first.'**
+  String get remoteNotAnsweringHint;
+
+  /// Remote access: under remoteSignIn, when the SBC gives no address of a sign-in page
+  ///
+  /// In en, this message translates to:
+  /// **'A sign-in was started on the SBC itself, so its page is not shown here. Turn it on to get a new sign-in page.'**
+  String get remoteSignInHidden;
+
+  /// Remote access: under remoteConnecting, for a linked rig
+  ///
+  /// In en, this message translates to:
+  /// **'The rig is linked. It connects by itself as soon as the SBC has internet.'**
+  String get remoteConnectingHint;
+
+  /// Remote access: the SBC or its system does not support Tailscale
+  ///
+  /// In en, this message translates to:
+  /// **'This SBC can’t run Tailscale.'**
+  String get remoteNotSupported;
+
+  /// Remote access: title
+  ///
+  /// In en, this message translates to:
+  /// **'Remote access is off'**
+  String get remoteOff;
+
+  /// Remote access: under remoteOff
+  ///
+  /// In en, this message translates to:
+  /// **'Turn it on to reach your rig from another network through Tailscale, a private network between your own devices. You need a Tailscale account.'**
+  String get remoteOffHint;
+
+  /// Remote access: title while it installs
+  ///
+  /// In en, this message translates to:
+  /// **'Installing Tailscale…'**
+  String get remoteInstalling;
+
+  /// Remote access: under remoteInstalling
+  ///
+  /// In en, this message translates to:
+  /// **'This can take a few minutes. Leave the SBC on.'**
+  String get remoteInstallingHint;
+
+  /// Remote access: title while it connects
+  ///
+  /// In en, this message translates to:
+  /// **'Connecting to Tailscale…'**
+  String get remoteConnecting;
+
+  /// Remote access: title, the SBC waits for a person to sign in
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to Tailscale'**
+  String get remoteSignIn;
+
+  /// Remote access: under remoteSignIn
+  ///
+  /// In en, this message translates to:
+  /// **'Open the sign-in page and choose the account that this rig should belong to. This page then goes on by itself.'**
+  String get remoteSignInHint;
+
+  /// Remote access: button, opens the browser
+  ///
+  /// In en, this message translates to:
+  /// **'Open the sign-in page'**
+  String get remoteOpenSignIn;
+
+  /// Remote access: over the QR code of the sign-in page
+  ///
+  /// In en, this message translates to:
+  /// **'Or scan this with another device:'**
+  String get remoteScan;
+
+  /// Remote access: what a screen reader says for the QR code
+  ///
+  /// In en, this message translates to:
+  /// **'QR code of the sign-in page'**
+  String get remoteQrLabel;
+
+  /// Remote access: the sign-in page could not be opened
+  ///
+  /// In en, this message translates to:
+  /// **'The browser did not open. Scan the code with another device.'**
+  String get remoteNoBrowser;
+
+  /// Remote access: title, the owner of the Tailscale network must let the SBC in
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for approval'**
+  String get remoteApproval;
+
+  /// Remote access: under remoteApproval
+  ///
+  /// In en, this message translates to:
+  /// **'The owner of this Tailscale network has to approve the rig on Tailscale’s admin page.'**
+  String get remoteApprovalHint;
+
+  /// Remote access: title
+  ///
+  /// In en, this message translates to:
+  /// **'Remote access is on'**
+  String get remoteOn;
+
+  /// Remote access: under remoteOn
+  ///
+  /// In en, this message translates to:
+  /// **'On another network, open Ara and enter the Tailscale name of the rig.'**
+  String get remoteOnHint;
+
+  /// Remote access: title, the Tailscale sign-in of the SBC ran out
+  ///
+  /// In en, this message translates to:
+  /// **'The sign-in has expired'**
+  String get remoteExpired;
+
+  /// Remote access: under remoteExpired
+  ///
+  /// In en, this message translates to:
+  /// **'Turn it on again to get a new sign-in page.'**
+  String get remoteExpiredHint;
+
+  /// Remote access: title, AlpacaBridge says something that this app does not know
+  ///
+  /// In en, this message translates to:
+  /// **'This app is too old'**
+  String get remoteUnknown;
+
+  /// Remote access: under remoteUnknown
+  ///
+  /// In en, this message translates to:
+  /// **'AlpacaBridge reports something that this version of the app does not know. Update the app.'**
+  String get remoteUnknownHint;
+
+  /// Remote access: button
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on'**
+  String get remoteTurnOn;
+
+  /// Remote access: button; the SBC stays linked
+  ///
+  /// In en, this message translates to:
+  /// **'Turn off'**
+  String get remoteTurnOff;
+
+  /// Remote access: question, only when this app is connected through Tailscale
+  ///
+  /// In en, this message translates to:
+  /// **'Turn off remote access?'**
+  String get remoteTurnOffAsk;
+
+  /// Remote access: warning before turning off or unlinking through Tailscale
+  ///
+  /// In en, this message translates to:
+  /// **'This app is connected through Tailscale, so it will lose the rig. You can turn remote access on again only from the rig’s own network.'**
+  String get remoteCutsOff;
+
+  /// Remote access: the app came through Tailscale and lost the SBC
+  ///
+  /// In en, this message translates to:
+  /// **'The SBC does not answer through Tailscale any more. Connect from the rig’s own network.'**
+  String get remoteCutOff;
+
+  /// Remote access: button, takes the SBC out of the Tailscale account
+  ///
+  /// In en, this message translates to:
+  /// **'Unlink'**
+  String get remoteUnlink;
+
+  /// Remote access: question
+  ///
+  /// In en, this message translates to:
+  /// **'Unlink this rig from Tailscale?'**
+  String get remoteUnlinkAsk;
+
+  /// Remote access: under remoteUnlinkAsk
+  ///
+  /// In en, this message translates to:
+  /// **'The rig leaves this Tailscale account. To use remote access again, somebody has to sign in again.'**
+  String get remoteUnlinkHint;
+
+  /// Remote access: label over the account
+  ///
+  /// In en, this message translates to:
+  /// **'Linked to this Tailscale account'**
+  String get remoteAccount;
+
+  /// Remote access: linked, but the SBC can’t name the account now
+  ///
+  /// In en, this message translates to:
+  /// **'Not known. Turn it on to see it.'**
+  String get remoteAccountUnknown;
+
+  /// Remote access: label over the full Tailscale name of the rig
+  ///
+  /// In en, this message translates to:
+  /// **'Tailscale name'**
+  String get remoteName;
+
+  /// Remote access: label over the address
+  ///
+  /// In en, this message translates to:
+  /// **'Tailscale address'**
+  String get remoteAddress;
+
+  /// Remote access: label over the date on which the Tailscale sign-in runs out
+  ///
+  /// In en, this message translates to:
+  /// **'Sign-in valid until'**
+  String get remoteExpiry;
+
+  /// Remote access: value under remoteExpiry
+  ///
+  /// In en, this message translates to:
+  /// **'It does not expire'**
+  String get remoteExpiryNever;
+
+  /// Remote access: under the date. Disable key expiry is the English name of the menu item in Tailscale
+  ///
+  /// In en, this message translates to:
+  /// **'After this date the rig can’t be reached until somebody signs in again on its own network. You can switch this off for the rig on Tailscale’s admin page (“Disable key expiry”).'**
+  String get remoteExpiryHint;
+
+  /// Remote access: tooltip of the copy button
+  ///
+  /// In en, this message translates to:
+  /// **'Copy {text}'**
+  String remoteCopy(String text);
+
+  /// Remote access: after a press on copy
+  ///
+  /// In en, this message translates to:
+  /// **'Copied'**
+  String get remoteCopied;
+
+  /// Remote access: button, when this device remembers the Tailscale name
+  ///
+  /// In en, this message translates to:
+  /// **'Forget this name on this device'**
+  String get remoteForget;
+
+  /// Remote access: hint
+  ///
+  /// In en, this message translates to:
+  /// **'The phone or computer that you use away from home needs the Tailscale app too, signed in to an account that can reach this rig.'**
+  String get remoteOtherDevice;
+
+  /// Remote access: who gets access. Always shown
+  ///
+  /// In en, this message translates to:
+  /// **'Anyone on the rig’s Wi-Fi or in its Tailscale account can control the rig, so keep both private.'**
+  String get remoteWho;
+
   /// The page's name in the list of settings and over the page. versionServerOlder names it too: keep the two the same
   ///
   /// In en, this message translates to:
