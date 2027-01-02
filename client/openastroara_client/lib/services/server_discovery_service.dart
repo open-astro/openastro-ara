@@ -825,6 +825,8 @@ class ServerDiscoveryService {
     'zt',
     'ipsec',
     'gpd',
+    // `tailscale0` on Linux, `Tailscale` on Windows; macOS has a `utun` (#2552).
+    'tailscale',
     // Container / VM host-side interfaces (#1198): a Docker or VMware subnet
     // is not one a rig on the desk is reachable through either. Not 'bridge':
     // macOS names its Internet Sharing interface bridge100, and a rig on a

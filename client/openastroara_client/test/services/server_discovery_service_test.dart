@@ -934,6 +934,12 @@ void _preferLocalSubnetTests() {
         expect(ServerDiscoveryService.isTunnelName(n), isFalse, reason: n);
       }
     });
+
+    test('a Tailscale interface is a tunnel, by its Linux and its Windows name (#2552)', () {
+      for (final n in ['tailscale0', 'Tailscale']) {
+        expect(ServerDiscoveryService.isTunnelName(n), isTrue, reason: n);
+      }
+    });
   });
 
   group('ServerDiscoveryService.preferLocalSubnet', () {
