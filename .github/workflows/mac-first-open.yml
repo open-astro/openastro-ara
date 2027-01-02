@@ -1,0 +1,43 @@
+# One time only: what macOS says when the unsigned app of v0.9.0-beta.1 comes from a browser.
+name: First open of the Mac app
+on:
+  push:
+    branches: [test/mac-first-open]
+permissions: {}
+jobs:
+  open:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 8
+    steps:
+      - run: |
+          set -uo pipefail
+          sw_vers; spctl --status
+          f=openastroara-client-0.9.0-beta.1-macos-universal.dmg
+          curl -fsSLO "https://github.com/open-astro/openastro-ara/releases/download/v0.9.0-beta.1/$f"
+          # The mark that a browser puts on a download.
+          xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$f"
+          mkdir v; hdiutil attach -nobrowse -readonly -mountpoint v "$f" >/dev/null
+          app="/Applications/OpenAstro Ara.app"
+          ditto "v/OpenAstro Ara.app" "$app"; hdiutil detach v >/dev/null
+          echo "mark after the copy: $(xattr -p com.apple.quarantine "$app" 2>&1)"
+          xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$app"
+          echo "spctl: $(spctl -a -vv -t exec "$app" 2>&1)"
+          echo "syspolicy: $(syspolicy_check distribution "$app" 2>&1 | head -20)"
+          (open "$app"; echo "open exit $?") & sleep 15
+          screencapture -x "$RUNNER_TEMP/1-blocked.png"
+          pgrep -fl "OpenAstro Ara.app/Contents/MacOS" || echo "blocked: the app does not run"
+          killall CoreServicesUIAgent 2>/dev/null || true
+          xattr -dr com.apple.quarantine "$app"; echo "mark removed"
+          open "$app"; sleep 15
+          screencapture -x "$RUNNER_TEMP/2-after.png"
+          pgrep -fl "OpenAstro Ara.app/Contents/MacOS" && echo "RUNS after removing the mark"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: first-open-${{ matrix.runner }}
+          path: ${{ runner.temp }}/*.png
+          retention-days: 2
