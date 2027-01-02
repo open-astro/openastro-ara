@@ -1,4 +1,4 @@
-# OpenAstro Ara — User Guide (v0.0.1)
+# OpenAstro Ara — User Guide
 
 Ara is two programs: a **daemon** that runs at the telescope all night (Raspberry Pi is the
 reference platform) and the **OpenAstro Ara app** you plan and monitor from (Windows, iOS, Linux,
@@ -104,7 +104,7 @@ you close Ara. Much of Standard is still in English only.
    network blocks mDNS).
 3. The app claims the **control slot**: one client drives the daemon at a time. A second client that
    connects can request a takeover — you'll get an Allow/Keep-connected prompt on the current one.
-   Everything is LAN-only in v0.0.1 (no TLS/auth) — treat the network as trusted, or VPN into it.
+   Everything is LAN-only (no TLS/auth) — treat the network as trusted, or VPN into it.
 
 ## 2. The setup wizard
 

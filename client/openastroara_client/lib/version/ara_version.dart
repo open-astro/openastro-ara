@@ -11,7 +11,7 @@ library;
 /// would make a beta look stable. A release PR sets it with `VERSION`, the
 /// pubspec version and the README badge; `scripts/version.py --check` fails
 /// unless it is `VERSION`'s display spelling.
-const String kAraAppVersion = '0.0.1';
+const String kAraAppVersion = '0.9.0-beta.1';
 
 /// How finished a release is, read from its version.
 enum ReleaseStage {
