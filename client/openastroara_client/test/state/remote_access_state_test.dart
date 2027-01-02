@@ -66,19 +66,28 @@ void main() {
       (RigUse.tracking, BoxProblem.tracking),
       (RigUse.unclear, BoxProblem.rigUnclear),
     ]) {
-      final box = FakeBox.rig()..rigUse = use;
-      _open(box, (time, press, now) {
-        press.turnOn();
-        time.elapse(moment);
-        expect(now().refusal?.problem, problem);
-        expect(box.told, isEmpty, reason: '$use');
-        time.elapse(const Duration(seconds: 20));
-        expect(now().refusal?.problem, problem, reason: 'it stays to be read');
-        box.rigUse = RigUse.free;
-        press.turnOn();
-        time.elapse(moment);
-        expect((box.told.single, now().refusal), ('tailscale/on', null));
-      });
+      // One that does not answer can be an installation that was cut off.
+      for (final state in ['not_installed', 'not_answering']) {
+        final box = FakeBox.rig()
+          ..rigUse = use
+          ..tailscale = tailscaleSample(state);
+        _open(box, (time, press, now) {
+          press.turnOn();
+          time.elapse(moment);
+          expect(now().refusal?.problem, problem);
+          expect(box.told, isEmpty, reason: '$use $state');
+          time.elapse(const Duration(seconds: 20));
+          expect(
+            now().refusal?.problem,
+            problem,
+            reason: 'it stays to be read',
+          );
+          box.rigUse = RigUse.free;
+          press.turnOn();
+          time.elapse(moment);
+          expect((box.told.single, now().refusal), ('tailscale/on', null));
+        });
+      }
     }
   });
 
@@ -133,6 +142,29 @@ void main() {
         (now().tooOld, now().status?.state),
         (false, TailscaleState.notInstalled),
       );
+    });
+  });
+
+  test('the Alpaca server of another maker is not too old, and is asked nothing more (#2552)', () {
+    final box = FakeBox.rig()..foreign = true;
+    _open(box, (time, _, now) {
+      expect((now().tooOld, now().silent, now().status), (false, true, null));
+      box.asked = 0;
+      time.elapse(const Duration(minutes: 2));
+      expect(box.asked, 0);
+      expect(box.told, isEmpty);
+    });
+  });
+
+  test('a refused question says why, until the SBC answers (#2552)', () {
+    final box = FakeBox.rig();
+    _open(box, (time, _, now) {
+      box.refusesHost = true;
+      time.elapse(const Duration(seconds: 15));
+      expect(now().refusal?.words, contains('is not allowed'));
+      box.refusesHost = false;
+      time.elapse(const Duration(seconds: 15));
+      expect(now().refusal, isNull);
     });
   });
 

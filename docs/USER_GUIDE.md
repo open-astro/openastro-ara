@@ -1223,8 +1223,12 @@ Tailscale account.
 4. Press **Remember this Tailscale name on this device**. On another network, tap the rig on the connect
    screen.
 
-- The page always shows which Tailscale account the rig is linked to. **Unlink** takes the rig out of that
-  account. Both **Turn off** and **Unlink** work at any time, also while the rig is busy.
+- The page shows which Tailscale account the rig is linked to, also while remote access is off. When
+  Tailscale on the SBC does not answer or does not name the account, the page says that it is not known.
+- **Unlink** takes the rig out of that account. It needs internet on the SBC: without it remote access is
+  turned off, but the rig stays linked, and you have to press **Unlink** again later.
+- A busy rig holds back neither **Turn off** nor **Unlink**. Only wait until another change on this page has
+  finished.
 - Everybody on the rig's own network can use this page, so keep its Wi-Fi password to yourself. Everybody
   whom the Tailscale account lets in can control the rig, its mount included.
 - The sign-in ends after some months (180 days by default); the page shows the date. Then somebody has to

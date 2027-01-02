@@ -79,6 +79,9 @@ class FakeBox implements HttpClientAdapter {
   /// Another maker's Alpaca server.
   bool foreign = false;
 
+  /// Its Host check knows no such name: it refuses every question.
+  bool refusesHost = false;
+
   /// False: an AlpacaBridge from before `suite/*`.
   bool knowsSuite;
 
@@ -194,6 +197,16 @@ class FakeBox implements HttpClientAdapter {
       {'ErrorNumber': number, 'ErrorMessage': words},
     );
 
+    if (refusesHost) {
+      return (
+        403,
+        {
+          'ErrorNumber': 0x401,
+          'ErrorMessage': "Host 'rig.lan' is not allowed; open the web UI by "
+              'IP address and add it under Allowed host names',
+        },
+      );
+    }
     switch (sub) {
       case 'description':
         return ok({
@@ -229,7 +242,7 @@ class FakeBox implements HttpClientAdapter {
           'Installer': {'State': updater},
         });
       case _ when sub.startsWith('tailscale/'):
-        if (tailscale == null) {
+        if (tailscale == null || foreign) {
           return (404, {'ErrorNumber': 0x400, 'ErrorMessage': 'Not found'});
         }
         if (sub != 'tailscale/status') {

@@ -32,7 +32,7 @@ class RemoteAccess {
   /// A press is on its way.
   final bool asking;
 
-  /// Why the last press changed nothing.
+  /// Why the last press changed nothing, or the last question got no status.
   final BoxTrouble? refusal;
 }
 
@@ -54,6 +54,9 @@ class RemoteAccessNotifier extends Notifier<RemoteAccess> {
   /// Grows with each question; the answer to an older one is no news.
   var _asked = 0;
 
+  /// The refusal on the page is that of a press.
+  var _pressRefused = false;
+
   @override
   RemoteAccess build() {
     final host = ref.watch(activeServerProvider.select((s) => s?.hostname));
@@ -71,14 +74,22 @@ class RemoteAccessNotifier extends Notifier<RemoteAccess> {
   Future<void> _read() => _ask((client) => client.tailscale());
 
   /// Installing takes the SBC's network and disk, so it waits for a free rig
-  /// (ADR 0028 rule 5). Connecting one that has Tailscale does not.
+  /// (ADR 0028 rule 6), also where Tailscale does not answer: that can be an
+  /// installation that was cut off, which this finishes. Connecting one that
+  /// has Tailscale does not wait.
   Future<void> turnOn() => _press((client) async {
-    if (state.status?.state == TailscaleState.notInstalled) await _rigIsFree();
+    if (const {
+      TailscaleState.notInstalled,
+      TailscaleState.notAnswering,
+    }.contains(state.status?.state)) {
+      await _rigIsFree();
+    }
     return client.tailscaleOn();
   });
 
-  /// Never refused for a rig in use: both restart nothing, and a person must
-  /// be able to shut a stranger out at any time.
+  /// Never refused for a rig in use: both restart Tailscale at most, and no
+  /// part of the rig, and a person must be able to shut a stranger out then
+  /// too. Without internet an unlink only turns it off: the SBC stays linked.
   Future<void> turnOff() => _press((client) => client.tailscaleOff());
   Future<void> unlink() => _press((client) => client.tailscaleUnlink());
 
@@ -116,6 +127,11 @@ class RemoteAccessNotifier extends Notifier<RemoteAccess> {
     RemoteAccess now;
     try {
       final status = await question(client);
+      // Another Alpaca server than ours is not asked anything more.
+      if (status == null && !await client.ours()) {
+        if (_isNews(asked)) state = const RemoteAccess(silent: true);
+        return;
+      }
       now = RemoteAccess(
         status: status,
         tooOld: status == null,
@@ -123,6 +139,7 @@ class RemoteAccessNotifier extends Notifier<RemoteAccess> {
       );
     } on BoxTrouble catch (trouble) {
       if (!_isNews(asked)) return;
+      if (trouble.problem != BoxProblem.noAnswer) _pressRefused = pressed;
       // The answer to a press can get lost while its work begins, and turning
       // Tailscale off takes it away when the app came through it. What is true
       // then, the next question tells.
@@ -145,9 +162,12 @@ class RemoteAccessNotifier extends Notifier<RemoteAccess> {
     _next = Timer(soon ? _soon : _later, _read);
   }
 
-  /// A refusal stays until the next press, or until something changed.
+  /// The refusal of a press stays until the next one, or until something
+  /// changed; that of a question ends with the next answer.
   BoxTrouble? _still(TailscaleStatus? status) =>
-      status?.state == state.status?.state ? state.refusal : null;
+      _pressRefused && status?.state == state.status?.state
+      ? state.refusal
+      : null;
 
   bool _isNews(int asked) => ref.mounted && asked == _asked;
 }

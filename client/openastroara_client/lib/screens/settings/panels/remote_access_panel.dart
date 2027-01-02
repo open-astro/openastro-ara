@@ -15,14 +15,13 @@ import '../../../state/remote_access_state.dart';
 import '../../../state/remote_rig_state.dart';
 import '../../../state/saved_server_state.dart';
 import '../../../state/settings/settings_nav.dart'
-    show kOptionsTabIndex, openSettingsPanel;
+    show kOptionsTabIndex, selectedSettingsPanelProvider;
 import '../../../state/simple_mode_state.dart';
 import '../../../theme/ara_colors.dart';
 import '../../../theme/ara_metrics.dart';
 import '../../../util/open_in_browser.dart';
 import '../../../widgets/box_parts.dart';
 import '../../../widgets/status_indicator.dart';
-import '../../simple/simple_shell.dart' show openSimpleSettingsPage;
 
 /// Settings › Remote access: turns Tailscale on and off on the rig's SBC, and
 /// says who the rig is linked to (#2552). The one page for both looks.
@@ -83,9 +82,10 @@ class RemoteAccessPanel extends ConsumerWidget {
           FilledButton(
             key: const Key('remote-updates'),
             style: look.button,
-            onPressed: () => ref.read(simpleModeActiveProvider)
-                ? openSimpleSettingsPage(context, 'app.updates')
-                : openSettingsPanel(ref, 'app.updates'),
+            // This page is in the settings already, in every look.
+            onPressed: () => ref
+                .read(selectedSettingsPanelProvider.notifier)
+                .select('app.updates'),
             child: Text(l10n.softwareTitle),
           ),
         ],
@@ -102,13 +102,24 @@ class RemoteAccessPanel extends ConsumerWidget {
                 : l10n.boxProblemNoAnswer,
           )
         : null;
+    final trouble = access.refusal ?? status?.failure;
+    final problem = trouble == null
+        ? null
+        : BoxHint(
+            key: const Key('remote-problem'),
+            look: look,
+            icon: Icons.warning_amber_rounded,
+            text: _problemWords(l10n, trouble),
+          );
     if (status == null) {
-      return ([silent ?? Text(l10n.remoteAsking, style: look.quiet)], const []);
+      return (
+        [silent ?? problem ?? Text(l10n.remoteAsking, style: look.quiet)],
+        const [],
+      );
     }
     final notifier = ref.read(remoteAccessProvider.notifier);
     // A silent SBC is asked nothing more, and what it does now ends first.
     final free = !access.silent && !access.asking && status.action == null;
-    final trouble = access.refusal ?? status.failure;
 
     final (
       IconData icon,
@@ -200,6 +211,7 @@ class RemoteAccessPanel extends ConsumerWidget {
       TailscaleState.notAnswering,
       TailscaleState.expired,
     }.contains(status.state);
+    final linked = status.linked || status.account != null;
 
     return (
       [
@@ -211,13 +223,7 @@ class RemoteAccessPanel extends ConsumerWidget {
           text: title,
         ),
         ?silent,
-        if (trouble != null)
-          BoxHint(
-            key: const Key('remote-problem'),
-            look: look,
-            icon: Icons.warning_amber_rounded,
-            text: _problemWords(l10n, trouble),
-          ),
+        ?problem,
         if (words != null) Text(words, style: look.body),
         if (canTurnOn)
           FilledButton(
@@ -261,7 +267,7 @@ class RemoteAccessPanel extends ConsumerWidget {
           ),
         ],
         // Always there while it is linked, also when it is off.
-        if (status.linked || status.account != null)
+        if (linked)
           _Link(
             look: look,
             status: status,
@@ -270,7 +276,7 @@ class RemoteAccessPanel extends ConsumerWidget {
                 : null,
           ),
         // It may be linked, and nobody can tell to whom.
-        if (status.state == TailscaleState.notAnswering)
+        if (status.state == TailscaleState.notAnswering && !linked)
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton(

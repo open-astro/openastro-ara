@@ -153,6 +153,41 @@ void main() {
   );
 
   testWidgets(
+    'an account that nobody can name is called unknown, and can be unlinked (#2552)',
+    (tester) async {
+      for (final (state, linked, words) in [
+        ('connected', true, 'Not known.'),
+        ('not_answering', true, 'Not known.'),
+        ('not_answering', false, 'or to whose account'),
+      ]) {
+        await _show(
+          tester,
+          FakeBox.rig()
+            ..tailscale = (tailscaleSample('not_installed')
+              ..addAll({'State': state, 'Linked': linked})),
+        );
+        final why = '$state $linked';
+        expect(find.textContaining(words), findsOneWidget, reason: why);
+        expect(_key('remote-turn-off'), findsOneWidget, reason: why);
+        expect(_key('remote-unlink'), findsOneWidget, reason: why);
+      }
+    },
+  );
+
+  testWidgets(
+    'an AlpacaBridge that refuses the name of the rig says why (#2552)',
+    (tester) async {
+      await _show(tester, FakeBox.rig()..refusesHost = true);
+      expect(
+        find.textContaining('add it under Allowed host names'),
+        findsOneWidget,
+      );
+      expect(find.text('Asking the SBC…'), findsNothing);
+      expect(_key('remote-turn-on'), findsNothing);
+    },
+  );
+
+  testWidgets(
     'who gets access is said in every state in which it can be turned on (#2552)',
     (tester) async {
       for (final state in [
