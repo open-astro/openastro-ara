@@ -71,9 +71,13 @@ class RemoteRigService {
     }
   }
 
+  /// Beside the old list first, so a write that breaks off leaves that whole.
   Future<void> save(List<RemoteRig> rigs) async {
     try {
-      await (await _file()).writeAsString(jsonEncode(rigs), flush: true);
+      final f = await _file();
+      final part = File('${f.path}.part');
+      await part.writeAsString(jsonEncode(rigs), flush: true);
+      await part.rename(f.path);
     } catch (_) {
       /* best effort: a failed write only means the name is typed again */
     }

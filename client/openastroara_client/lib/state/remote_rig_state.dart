@@ -7,6 +7,9 @@ final remoteRigServiceProvider = Provider<RemoteRigService>((ref) => RemoteRigSe
 
 /// The rigs remembered by their Tailscale name (#2552), in the order saved.
 class RemoteRigsNotifier extends AsyncNotifier<List<RemoteRig>> {
+  /// The last write; the next one waits for it.
+  Future<void> _saving = Future.value();
+
   @override
   Future<List<RemoteRig>> build() => ref.read(remoteRigServiceProvider).load();
 
@@ -16,9 +19,12 @@ class RemoteRigsNotifier extends AsyncNotifier<List<RemoteRig>> {
   Future<void> forget(RemoteRig rig) => _change((rigs) => [...rigs.where((r) => !r.isAt(rig.host))]);
 
   Future<void> _change(List<RemoteRig> Function(List<RemoteRig>) change) async {
-    final rigs = change(await future);
+    await future;
+    // Read after the wait: another change may have come first.
+    final rigs = change(state.requireValue);
     state = AsyncData(rigs);
-    await ref.read(remoteRigServiceProvider).save(rigs);
+    final service = ref.read(remoteRigServiceProvider);
+    await (_saving = _saving.then((_) => service.save(rigs)));
   }
 }
 

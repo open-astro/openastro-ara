@@ -473,6 +473,28 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
+    testWidgets('that leads to another rig connects as that rig, not as the remembered one', (tester) async {
+      final remote = _MemRemote([const RemoteRig(host: host, port: 5555, name: 'Backyard', uuid: 'old')]);
+      final c = await _scan(tester, const [], _MemLastRig(), remote: remote,
+          answer: () async => ServerInfo(name: 'Porch', version: '1', apiVersion: '1', uuid: 'new'));
+      await press(tester, find.text('Backyard'));
+      await press(tester, find.text('Continue'));
+      await c.read(savedServersProvider.future);
+      final active = c.read(activeServerProvider)!;
+      expect((active.uuid, active.mdnsName), ('new', 'Porch'));
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('of the same rig on another port is brought up to date', (tester) async {
+      final remote = _MemRemote([saved]);
+      await _scan(tester, const [], _MemLastRig(), remote: remote);
+      await tester.enterText(find.byType(TextField).last, '5556');
+      await type(tester, host);
+      await press(tester, find.text('Continue'));
+      expect(remote.rigs.single.port, 5556);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets('that does not answer says to check Tailscale, in both languages; another address does not', (tester) async {
       for (final (locale, hint) in [(null, 'Check that Tailscale is on'), (const Locale('pt', 'BR'), 'Verifique se o Tailscale')]) {
         final c = await _scan(tester, const [], _MemLastRig(), locale: locale, answer: () async => throw const SocketException('no route'));

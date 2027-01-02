@@ -383,9 +383,14 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen> {
       unawaited(ref
           .read(lastRigServiceProvider)
           .save(LastRig(info.name, uuid: info.uuid)));
-      if (_remember && isTailscaleName(server.hostname)) {
-        unawaited(ref.read(remoteRigsProvider.notifier).remember(RemoteRig(
-            host: server.hostname, port: server.port, name: info.name, uuid: info.uuid)));
+      if (isTailscaleName(server.hostname)) {
+        final rig = RemoteRig(host: server.hostname, port: server.port, name: info.name, uuid: info.uuid);
+        final saved = _savedAt(server, ref.read(remoteRigsProvider).value ?? const []);
+        // The same rig with a new port or name needs no second tick.
+        final moved = saved?.uuid != null && saved!.uuid == info.uuid && saved != rig;
+        if (_remember || moved) unawaited(ref.read(remoteRigsProvider.notifier).remember(rig));
+        // Who answers now, not who the name stood for when it was saved.
+        server = AraServer(hostname: server.hostname, port: server.port, mdnsName: info.name, uuid: info.uuid);
       }
     }
     await ref.read(savedServersProvider.notifier).add(server);

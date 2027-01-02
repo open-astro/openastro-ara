@@ -1902,7 +1902,7 @@ cd client/openastroara_client
 flutter build macos --debug    # or: flutter run -d macos  (foreground only)
 open "build/macos/Build/Products/Debug/OpenAstro Ara.app"
 ```
-Every launch scans the network (no address is stored, #1129); the app reconnects to
+Every launch scans the network (no address is stored, #1129, only a Tailscale name on request, §30.3); the app reconnects to
 the last rig by name (ALP-4890), otherwise you pick the rig from the list. A connected device's state lives daemon-side, so the
 app reflects it on reconnect.
 
@@ -2052,7 +2052,7 @@ Three stacked sections, each collapsible:
 ### 25.7 Bottom status bar
 
 `Row` along the bottom of the main window:
-- Left end: server connection state ("Connected: pi-observatory.local — v0.0.1-ara.1"). No address is stored on the client (#1129), only the last rig's name (ALP-4890), so there is no "Forget this server"; the Launchpad action returns to the network scan. Then **[Emergency Stop]** (§35.3)
+- Left end: server connection state ("Connected: pi-observatory.local — v0.0.1-ara.1"). No address is stored on the client (#1129), only the last rig's name (ALP-4890) and, on request, a Tailscale name (§30.3), so there is no "Forget this server"; the Launchpad action returns to the network scan. Then **[Emergency Stop]** (§35.3)
 - Left: local time + sidereal time (computed from server's reported lat/long)
 - Center: current operation ("Capturing target M42 — frame 4/20, 180s") + progress bar
 
@@ -3372,7 +3372,7 @@ Multi-server-concurrent introduces per-server state forking throughout WILMA (pe
 
 - mDNS discovery (§32.4) finds *all* ARA servers on the LAN, not just the previously-connected ones
 - Discovery flow runs continuously in the background (low-frequency) so the Servers menu shows up-to-date online/offline indicators for known servers + any newly-discovered ones
-- Every discovered server appears in the scan list; picking one connects for the session (no address is saved, #1129; only its name, as the last rig, ALP-4890)
+- Every discovered server appears in the scan list; picking one connects for the session (no address is saved, #1129; only its name, as the last rig, ALP-4890, and a Tailscale name on request, §30.3)
 
 **Servers menu UI (always available in WILMA app shell, top-left next to server name):**
 
@@ -3489,7 +3489,7 @@ WebSocket events from background-watcher mode use the same shapes as §46 notifi
 ### 30.8.2 §61 search registry
 
 - `app.servers.switch` — keywords: `switch server, change pi, multi-pi, multi-rig, observatory, two scopes, multiple servers`
-- `app.servers.manage` — keywords: `manage servers, rename pi, server list, choose rig, rescan` (no forget/default: no address is stored, #1129; the only auto-connect is to the last rig by name, ALP-4890)
+- `app.servers.manage` — keywords: `manage servers, rename pi, server list, choose rig, rescan` (no forget/default: no address is stored, #1129, and a remembered Tailscale name is forgotten on the connect screen, §30.3; the only auto-connect is to the last rig by name, ALP-4890)
 - `app.servers.watcher` — keywords: `background watcher, monitor other rig, notifications from other pi, cross-rig notifications`
 
 ### 30.8.3 §14 test cases
@@ -3757,7 +3757,7 @@ ARA does NOT advertise WoL support. A future release may add a Settings → Syst
 
 **DHCP behavior:**
 
-Since #1129 the client stores no address: every launch scans (mDNS plus the subnet sweep; on iOS the Bonjour browse via NWBrowser, then the subnet sweep if it finds nothing), so a new DHCP lease (router reboot, lease expiration, manual ifdown/up) needs no client-side mitigation. For SSH and other by-hand access docs/DEPLOY.md still suggests:
+Since #1129 the client stores no address (a Tailscale name on request, §30.3, does not depend on the LAN): every launch scans (mDNS plus the subnet sweep; on iOS the Bonjour browse via NWBrowser, then the subnet sweep if it finds nothing), so a new DHCP lease (router reboot, lease expiration, manual ifdown/up) needs no client-side mitigation. For SSH and other by-hand access docs/DEPLOY.md still suggests:
 
 1. **DHCP reservation by MAC** on the home router — the Pi keeps the same IP across reboots
 2. **mDNS hostname `araserver.local`** — `avahi-daemon` ships with Trixie; ARA Core publishes `_openastroara._tcp.local` per §30.7.1 + §32.3

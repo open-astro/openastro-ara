@@ -1,7 +1,9 @@
 import 'dart:io';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openastroara/services/remote_rig_service.dart';
+import 'package:openastroara/state/remote_rig_state.dart';
 
 void main() {
   late Directory dir;
@@ -34,5 +36,24 @@ void main() {
     expect(await service().load(), const [RemoteRig(host: 'rig.tail1234.ts.net', port: 5555, name: 'b')]);
     file.writeAsStringSync('{not json');
     expect(await service().load(), isEmpty);
+  });
+
+  test('a write that fails leaves the old list whole (#2552)', () async {
+    const rig = RemoteRig(host: 'rig.tail1234.ts.net', port: 5555, name: 'Backyard');
+    await service().save(const [rig]);
+    Directory('${dir.path}/remote_rigs.json.part').createSync();
+    await service().save(const []);
+    expect(await service().load(), const [rig]);
+  });
+
+  test('two quick changes are both kept, in the file too (#2552)', () async {
+    const one = RemoteRig(host: 'one.tail1234.ts.net', port: 5555, name: 'One');
+    const two = RemoteRig(host: 'two.tail1234.ts.net', port: 5555, name: 'Two');
+    final app = ProviderContainer(overrides: [remoteRigServiceProvider.overrideWithValue(service())]);
+    addTearDown(app.dispose);
+    final rigs = app.read(remoteRigsProvider.notifier);
+    await Future.wait([rigs.remember(one), rigs.remember(two)]);
+    expect(app.read(remoteRigsProvider).value, const [one, two]);
+    expect(await service().load(), const [one, two]);
   });
 }

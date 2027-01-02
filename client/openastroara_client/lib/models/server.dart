@@ -3,7 +3,8 @@
 /// Either populated from an mDNS scan result (`_openastroara._tcp.local`) or
 /// from a manual user entry on the first-run screen. Once one is picked and
 /// the handshake against `/api/v1/server/info` returns 200, it is kept for the
-/// session only (#1129); only its name outlives the app, as the last rig.
+/// session only (#1129). Its name outlives the app, as the last rig, and so
+/// does a Tailscale name that the person had it remember (#2552).
 class AraServer {
   final String hostname;
   final int port;
