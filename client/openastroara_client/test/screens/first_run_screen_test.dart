@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show SocketException;
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,13 +12,16 @@ import 'package:openastroara/l10n/l10n.dart';
 import 'package:openastroara/models/server.dart';
 import 'package:openastroara/screens/first_run_screen.dart';
 import 'package:openastroara/services/last_rig_service.dart';
+import 'package:openastroara/services/remote_rig_service.dart';
 import 'package:openastroara/services/server_api.dart';
 import 'package:openastroara/services/server_discovery_service.dart';
 import 'package:openastroara/state/launch_gate_state.dart';
 import 'package:openastroara/services/multicast_lock.dart';
+import 'package:openastroara/state/remote_rig_state.dart';
 import 'package:openastroara/state/saved_server_state.dart';
 import 'package:openastroara/state/server_state.dart';
 import 'package:openastroara/l10n_delegates.dart';
+import 'package:openastroara/widgets/adaptive_controls.dart';
 
 /// Counts the cache resets the screen asks for; discovery yields [rigs].
 class _FakeDiscovery extends ServerDiscoveryService {
@@ -51,14 +55,25 @@ class _MemLastRig extends LastRigService {
   }
 }
 
+/// In-memory remembered Tailscale names.
+class _MemRemote extends RemoteRigService {
+  _MemRemote([this.rigs = const []]);
+  List<RemoteRig> rigs;
+  @override
+  Future<List<RemoteRig>> load() async => rigs;
+  @override
+  Future<void> save(List<RemoteRig> rigs) async => this.rigs = rigs;
+}
+
 /// ALP-4890: the scan screen with a remembered rig and a handshake that
 /// answers with the rig's nickname, without a network.
 Future<ProviderContainer> _scan(WidgetTester tester, List<AraServer> rigs, _MemLastRig last,
-    {bool chooser = false, Locale? locale, Future<ServerInfo> Function()? answer}) async {
+    {bool chooser = false, Locale? locale, Future<ServerInfo> Function()? answer, _MemRemote? remote}) async {
   FlutterSecureStorage.setMockInitialValues({});
   final container = ProviderContainer(overrides: [
     discoveryServiceProvider.overrideWithValue(_FakeDiscovery(rigs)),
     lastRigServiceProvider.overrideWithValue(last),
+    remoteRigServiceProvider.overrideWithValue(remote ?? _MemRemote()),
     serverHandshakeProvider.overrideWith((ref) async {
       final s = ref.watch(selectedServerProvider);
       if (s != null && answer != null) return answer();
@@ -383,6 +398,109 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       debugDefaultTargetPlatformOverride = null;
     }
+  });
+
+  group('a Tailscale name (#2552)', () {
+    const host = 'rig.tail1234.ts.net';
+    const saved = RemoteRig(host: host, port: 5555, name: 'Backyard', uuid: 'uuid-$host');
+    final box = find.byType(AdaptiveCheckbox);
+
+    Future<void> type(WidgetTester tester, String address) async {
+      await tester.enterText(find.byType(TextField).first, address);
+      await tester.ensureVisible(find.text('Use'));
+      await tester.tap(find.text('Use'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> press(WidgetTester tester, Finder what) async {
+      await tester.ensureVisible(what);
+      await tester.pumpAndSettle();
+      await tester.tap(what);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('is remembered only after the person ticks it, and any other address never is', (tester) async {
+      final remote = _MemRemote();
+      await _scan(tester, const [], _MemLastRig(), remote: remote);
+      await type(tester, '192.0.2.5');
+      expect(box, findsNothing);
+      await type(tester, host);
+      expect(tester.widget<AdaptiveCheckbox>(box).value, isFalse);
+      await press(tester, find.text('Continue'));
+      expect(remote.rigs, isEmpty);
+      await press(tester, box);
+      await press(tester, find.text('Continue'));
+      expect(remote.rigs, const [RemoteRig(host: host, port: 5555, name: host, uuid: 'uuid-$host')]);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('that is remembered is listed, waits for a tap, and is not asked about again', (tester) async {
+      const garage = AraServer(hostname: '192.0.2.7', port: 5555, mdnsName: 'garage');
+      final c = await _scan(tester, const [garage], _MemLastRig(const LastRig('Backyard', uuid: 'uuid-$host')), remote: _MemRemote([saved]));
+      await tester.pump(const Duration(seconds: 5)); // a second scan, with the list read by now
+      await tester.pump();
+      expect(find.text('Your rigs through Tailscale'), findsOneWidget);
+      expect(c.read(selectedServerProvider), isNull, reason: 'not even the last rig connects through the VPN by itself');
+      await press(tester, find.text('Backyard'));
+      expect(c.read(selectedServerProvider), const AraServer(hostname: host, port: 5555));
+      expect(box, findsNothing);
+      expect(find.textContaining('This is not the rig'), findsNothing);
+      await press(tester, find.text('Continue'));
+      expect(await c.read(savedServersProvider.future), const [AraServer(hostname: host, port: 5555)]);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('is forgotten with one press', (tester) async {
+      final remote = _MemRemote([saved]);
+      await _scan(tester, const [], _MemLastRig(), remote: remote);
+      await press(tester, find.byTooltip('Forget $host'));
+      expect(remote.rigs, isEmpty);
+      expect(find.text('Backyard'), findsNothing);
+      expect(find.text('Your rigs through Tailscale'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('that leads to another rig says so, and keeps the old one unless it is ticked', (tester) async {
+      final remote = _MemRemote([const RemoteRig(host: host, port: 5555, name: 'Backyard', uuid: 'old')]);
+      await _scan(tester, const [], _MemLastRig(), remote: remote);
+      await press(tester, find.text('Backyard'));
+      expect(find.textContaining('This is not the rig you saved here as Backyard'), findsOneWidget);
+      await press(tester, find.text('Continue'));
+      expect(remote.rigs.single.uuid, 'old');
+      await press(tester, box);
+      await press(tester, find.text('Continue'));
+      expect(remote.rigs.single.uuid, 'uuid-$host');
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('that does not answer says to check Tailscale, in both languages; another address does not', (tester) async {
+      for (final (locale, hint) in [(null, 'Check that Tailscale is on'), (const Locale('pt', 'BR'), 'Verifique se o Tailscale')]) {
+        final c = await _scan(tester, const [], _MemLastRig(), locale: locale, answer: () async => throw const SocketException('no route'));
+        c.read(selectedServerProvider.notifier).select(const AraServer(hostname: host, port: 5555));
+        await tester.pumpAndSettle();
+        expect(find.textContaining(hint), findsOneWidget);
+        c.read(selectedServerProvider.notifier).select(const AraServer(hostname: '192.0.2.5', port: 5555));
+        await tester.pumpAndSettle();
+        expect(find.textContaining(hint), findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    });
+
+    testWidgets('fits a narrow phone with large text', (tester) async {
+      tester.view
+        ..physicalSize = const Size(320, 568)
+        ..devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _scan(tester, const [], _MemLastRig(), remote: _MemRemote([const RemoteRig(host: host, port: 5555, name: 'Backyard', uuid: 'old')]));
+      await tester.scrollUntilVisible(find.text('Backyard'), 80, scrollable: find.byType(Scrollable).first);
+      await press(tester, find.text('Backyard'));
+      await press(tester, box);
+      expect(tester.widget<AdaptiveCheckbox>(box).value, isTrue);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
   });
 
   // #1129: every launch scans, and the user always taps the rig — a site can

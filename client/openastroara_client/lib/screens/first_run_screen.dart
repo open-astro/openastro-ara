@@ -8,8 +8,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/server.dart';
 import '../services/last_rig_service.dart';
 import '../services/multicast_lock.dart';
+import '../services/remote_rig_service.dart';
 import '../services/server_api.dart';
 import '../state/launch_gate_state.dart';
+import '../state/remote_rig_state.dart';
 import '../state/saved_server_state.dart';
 import '../state/server_state.dart';
 import '../util/friendly_error.dart';
@@ -41,6 +43,9 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen> {
   /// confirms it the same way.
   AraServer? _autoPicked;
   bool _autoConfirmed = false;
+
+  /// Ticked: keep the Tailscale name of the rig picked now (#2552).
+  bool _remember = false;
 
   final _panelKey = GlobalKey();
 
@@ -108,6 +113,7 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen> {
     });
     final selected = ref.watch(selectedServerProvider);
     final handshake = ref.watch(serverHandshakeProvider);
+    final remote = ref.watch(remoteRigsProvider).value ?? const <RemoteRig>[];
 
     return Scaffold(
       appBar: AppBar(
@@ -184,6 +190,19 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen> {
                         )
                         .toList(),
                   ),
+                if (remote.isNotEmpty)
+                  SliverList.list(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(top: 16, bottom: 8),
+                        child: Text(
+                          context.l10n.firstRunRemoteRigs,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                      ),
+                      for (final rig in remote) _remoteRow(rig, selected),
+                    ],
+                  ),
                 const SliverToBoxAdapter(
                   child: Padding(
                     padding: EdgeInsets.symmetric(vertical: 8),
@@ -253,6 +272,9 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen> {
                             key: _panelKey,
                             handshake: handshake,
                             server: selected,
+                            saved: _savedAt(selected, remote),
+                            remember: _remember,
+                            onRemember: (on) => setState(() => _remember = on),
                             onConfirm: () => _confirm(selected),
                           ),
                       ],
@@ -267,6 +289,27 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen> {
     );
   }
 
+  static RemoteRig? _savedAt(AraServer server, List<RemoteRig> remote) =>
+      remote.where((r) => r.isAt(server.hostname)).firstOrNull;
+
+  /// A rig remembered by its Tailscale name. It is never asked by itself: the
+  /// person taps it, so the app at home sends nothing through the VPN.
+  Widget _remoteRow(RemoteRig rig, AraServer? selected) {
+    final server = AraServer(hostname: rig.host, port: rig.port, mdnsName: rig.name, uuid: rig.uuid);
+    return ListTile(
+      leading: const Icon(Icons.vpn_lock),
+      title: Text(rig.name),
+      subtitle: Text('${rig.host}:${rig.port}'),
+      selected: selected == server,
+      onTap: () => _pick(server),
+      trailing: IconButton(
+        icon: const Icon(Icons.delete_outline),
+        tooltip: context.l10n.firstRunForgetRemote(rig.host),
+        onPressed: () => unawaited(ref.read(remoteRigsProvider.notifier).forget(rig)),
+      ),
+    );
+  }
+
   /// A rig tapped or typed here. On a short screen its answer and Continue are
   /// below the edge, so the screen goes there now and again when the answer is
   /// in, unless the person has moved on by then.
@@ -276,6 +319,7 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen> {
     _awaitingAnswer = !again || answer.value == null;
     // Tapped again after a failure: ask it again.
     if (again && answer.hasError) ref.invalidate(serverHandshakeProvider);
+    if (!again) setState(() => _remember = false);
     ref.read(selectedServerProvider.notifier).select(server);
     _showPanel();
   }
@@ -339,6 +383,10 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen> {
       unawaited(ref
           .read(lastRigServiceProvider)
           .save(LastRig(info.name, uuid: info.uuid)));
+      if (_remember && isTailscaleName(server.hostname)) {
+        unawaited(ref.read(remoteRigsProvider.notifier).remember(RemoteRig(
+            host: server.hostname, port: server.port, name: info.name, uuid: info.uuid)));
+      }
     }
     await ref.read(savedServersProvider.notifier).add(server);
     // A Launchpad-forced visit ends here: the server is chosen, so the router
@@ -351,16 +399,29 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen> {
 class _HandshakePanel extends StatelessWidget {
   final AsyncValue<ServerInfo?> handshake;
   final AraServer server;
+
+  /// What the app remembers of the Tailscale name of [server]; null when it
+  /// remembers nothing.
+  final RemoteRig? saved;
+  final bool remember;
+  final ValueChanged<bool> onRemember;
   final VoidCallback onConfirm;
   const _HandshakePanel({
     super.key,
     required this.handshake,
     required this.server,
+    required this.saved,
+    required this.remember,
+    required this.onRemember,
     required this.onConfirm,
   });
 
   @override
   Widget build(BuildContext context) {
+    final tailscale = isTailscaleName(server.hostname);
+    // The name can be given to another computer, or the rig set up again.
+    final answering = handshake.value?.uuid;
+    final another = saved?.uuid != null && answering != null && saved!.uuid != answering;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -379,6 +440,34 @@ class _HandshakePanel extends StatelessWidget {
                     VersionMismatchWarning(serverVersion: info.version),
                     Text(context.l10n.firstRunApiVersion(info.apiVersion)),
                     Text(context.l10n.firstRunAddress(server.baseUrl)),
+                    if (another)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          context.l10n.firstRunRemoteAnotherRig(saved!.name),
+                          style: TextStyle(color: Theme.of(context).colorScheme.error),
+                        ),
+                      ),
+                    if (tailscale && (saved == null || another))
+                      // Not a CheckboxListTile: this card's height comes from
+                      // intrinsics, and a list tile gives 8 px too few.
+                      MergeSemantics(
+                        child: InkWell(
+                          onTap: () => onRemember(!remember),
+                          child: Row(
+                            children: [
+                              SizedBox.square(
+                                dimension: 48,
+                                child: AdaptiveCheckbox(
+                                  value: remember,
+                                  onChanged: (on) => onRemember(on ?? false),
+                                ),
+                              ),
+                              Expanded(child: Text(context.l10n.firstRunRememberRemote)),
+                            ],
+                          ),
+                        ),
+                      ),
                     const SizedBox(height: 12),
                     FilledButton.icon(
                       onPressed: onConfirm,
@@ -411,6 +500,11 @@ class _HandshakePanel extends StatelessWidget {
                 friendlyError(context.l10n, e),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
+              if (tailscale)
+                Text(
+                  context.l10n.firstRunRemoteNoAnswer,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
             ],
           ),
         ),

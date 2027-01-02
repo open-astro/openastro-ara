@@ -8181,6 +8181,27 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get firstRunRemoteRigs => 'Your rigs through Tailscale';
+
+  @override
+  String firstRunForgetRemote(String host) {
+    return 'Forget $host';
+  }
+
+  @override
+  String get firstRunRememberRemote =>
+      'Remember this Tailscale name on this device';
+
+  @override
+  String firstRunRemoteAnotherRig(String name) {
+    return 'This is not the rig you saved here as $name. It was set up again, or the name belongs to another computer now. Continue only if it is yours.';
+  }
+
+  @override
+  String get firstRunRemoteNoAnswer =>
+      'Check that Tailscale is on, here and on the rig, and that both are in the same Tailscale network.';
+
+  @override
   String firstRunConnectionFailed(String address) {
     return 'Connection failed: $address';
   }

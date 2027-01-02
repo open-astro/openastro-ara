@@ -13488,6 +13488,36 @@ abstract class AppLocalizations {
   /// **'Connecting to {address}…'**
   String firstRunConnecting(String address);
 
+  /// First-run screen: heading over the rigs remembered by their Tailscale name (#2552)
+  ///
+  /// In en, this message translates to:
+  /// **'Your rigs through Tailscale'**
+  String get firstRunRemoteRigs;
+
+  /// First-run screen: tooltip of the button that removes a remembered Tailscale name
+  ///
+  /// In en, this message translates to:
+  /// **'Forget {host}'**
+  String firstRunForgetRemote(String host);
+
+  /// First-run screen: checkbox, off at first; the app then lists the rig at the next start
+  ///
+  /// In en, this message translates to:
+  /// **'Remember this Tailscale name on this device'**
+  String get firstRunRememberRemote;
+
+  /// First-run screen: the rig that answers at a remembered Tailscale name has another id
+  ///
+  /// In en, this message translates to:
+  /// **'This is not the rig you saved here as {name}. It was set up again, or the name belongs to another computer now. Continue only if it is yours.'**
+  String firstRunRemoteAnotherRig(String name);
+
+  /// First-run screen: hint under a failed connection to a Tailscale name
+  ///
+  /// In en, this message translates to:
+  /// **'Check that Tailscale is on, here and on the rig, and that both are in the same Tailscale network.'**
+  String get firstRunRemoteNoAnswer;
+
   /// First-run screen: handshake failed
   ///
   /// In en, this message translates to:
